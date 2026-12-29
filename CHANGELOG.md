@@ -5,6 +5,29 @@ All notable changes to Echo will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.0.0] - Unreleased
+
+### Added
+- Every signal travels at the speed of light: its distance is its age multiplied by 299,792.458 km/s
+- One exchange, one gesture: sending a message returns a stranger's message in the same request
+- "My signals": follow your own signals without an account, with a private key kept in the browser
+- Real transmissions from the history of spaceflight, dated and sourced, when the sky has nothing new
+- Review page at `/admin` (`ADMIN_TOKEN`) and notification on report (`REPORT_WEBHOOK_URL`)
+- `/.well-known/security.txt`, `SECURITY.md`, CodeQL and Dependabot
+
+### Changed
+- New design: NASA photographs, system type, one page from the Earth to the Hubble deep field
+- A message is hidden at its first report until it is reviewed, instead of being deleted at the third
+- Messages received the least go out first, and nobody receives their own
+- Node.js 26, Express 5, helmet 9, better-sqlite3 13
+- Content Security Policy without `unsafe-inline`, with Trusted Types
+- The image runs under the Node.js permission model, without npm, on a read-only file system
+
+### Removed
+- `POST /api/message/random`, replaced by the answer of `POST /api/message`
+- Visitor cookie `echo_access`
+- Country lookup, which sent the visitor's IP address to a third party when enabled; countries already stored are no longer read
+
 ## [2.0.0] - 2026-04-22
 
 ### Added

@@ -1,193 +1,105 @@
 <h1 align="center">
-  <br>
-  <a href="https://github.com/GitCroque/echo"><img src="https://raw.githubusercontent.com/GitCroque/echo/main/public/icon-512.png" alt="Echo" width="200"></a>
-  <br>
+  <a href="https://echo.letmiko.com"><img src="public/icon-512.png" alt="" width="128"></a><br>
   Echo
-  <br>
 </h1>
 
-<h4 align="center">Anonymous messages through the void — A cosmic bottle in the digital ocean.</h4>
+<p align="center">Send a message into space. It travels at the speed of light. In return, you receive one from a stranger.</p>
 
-<p align="center">
-  <a href="https://echo.letmiko.com"><strong>echo.letmiko.com</strong></a>
-</p>
+<p align="center"><a href="https://echo.letmiko.com"><strong>echo.letmiko.com</strong></a></p>
 
-<p align="center">
-  <a href="#concept">Concept</a> •
-  <a href="#features">Features</a> •
-  <a href="#screenshots">Screenshots</a> •
-  <a href="#quick-start">Quick Start</a> •
-  <a href="#api">API</a> •
-  <a href="#license">License</a>
-</p>
+## How it works
 
-<div align="center">
+1. You write a message of 140 characters or less and send it.
+2. In exchange, you receive a stranger's message, or a real transmission from the history of spaceflight when the sky has nothing new for you.
+3. Your signals keep travelling. Their distance is their age multiplied by the speed of light, nothing else. Come back tomorrow and they really are farther away.
 
-[![Status](https://img.shields.io/badge/status-live-brightgreen)](https://github.com/GitCroque/echo)
-[![GitHub Release](https://img.shields.io/github/v/release/GitCroque/echo?display_name=tag)](https://github.com/GitCroque/echo/releases/latest)
-[![Docker](https://img.shields.io/badge/docker-ghcr.io%2Fgitcroque%2Fecho-blue?logo=docker)](https://ghcr.io/gitcroque/echo)
-[![License](https://img.shields.io/badge/license-MIT%20with%20conditions-blue)](LICENSE)
+There is no account, no cookie for visitors and no tracker. A random key, kept in your browser, lets you follow your own signals; the server only stores its fingerprint. Erase your browser data and that link is gone.
 
-</div>
+Available in English, French, Spanish, German, Italian, Portuguese, Japanese and Chinese. Works on phones, and can be installed as an app.
 
-<br>
-
-## Concept
-
-Echo is a minimalist web application where users can send and receive anonymous messages from strangers. Like bottles thrown into the cosmic ocean, your messages travel through the void to be discovered by other lost souls.
-
-**The rules are simple:**
-1. 📡 **Send a signal** to the universe
-2. 👂 **Receive signals** from strangers in return
-3. 🔒 No accounts, no registration, completely anonymous
-
-> You must transmit before you can receive. Each message you receive is unique — you'll never see the same one twice.
-
-## Features
-
-- **Anonymous messaging** — No accounts, no tracking
-- **Liquid Glass UI** — Beautiful glassmorphism design inspired by iOS
-- **Space-themed** — Animated starfield with parallax and shooting stars
-- **Sound effects** — Cosmic sounds on message reception (toggleable)
-- **PWA ready** — Installable on iOS, Android & Desktop
-- **Auto-moderation** — Messages with 3+ reports are automatically removed
-- **Rate limiting** — Protection against spam (5 messages per 2 minutes)
-- **Secure** — Helmet.js, strict CSP, SQL injection protection
-
-## Screenshots
-
-<div align="center">
-  <img src="https://img.shields.io/badge/coming_soon-screenshots-gray?style=for-the-badge" alt="Screenshots coming soon">
-</div>
-
-## Tech Stack
-
-| Component | Technology |
-|-----------|------------|
-| Backend | Node.js + Express |
-| Database | SQLite (better-sqlite3) |
-| Frontend | Vanilla HTML/CSS/JS |
-| Deployment | Docker |
-
-## Quick Start
-
-### 🐳 With Docker (recommended)
+## Run it
 
 ```bash
-docker run -d \
-  --name echo \
-  -p 3000:3000 \
-  -v echo-data:/data \
-  --restart unless-stopped \
-  ghcr.io/gitcroque/echo:latest
+docker run -d --name echo -p 3000:3000 -v echo-data:/data \
+  --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
+  --restart unless-stopped ghcr.io/letmiko-com/echo:latest
 ```
 
-Then open http://localhost:3000
-
-### 📦 With Docker Compose
-
-```yaml
-services:
-  echo:
-    image: ghcr.io/gitcroque/echo:latest
-    ports:
-      - "3000:3000"
-    volumes:
-      - echo-data:/data
-    restart: unless-stopped
-
-volumes:
-  echo-data:
-```
-
-### 🔧 Build locally
+Or use the [`docker-compose.yml`](docker-compose.yml) of this repository, or run it from source (Node.js 26 or later):
 
 ```bash
-git clone https://github.com/GitCroque/echo.git
-cd echo
-npm install
+git clone https://github.com/letmiko-com/echo.git && cd echo
+npm ci
 npm start
 ```
 
+### Settings
+
+| Variable | Purpose |
+|---|---|
+| `PORT` | Port to listen on, 3000 by default |
+| `DATA_DIR` | Folder of the SQLite database. The image only allows `/data` |
+| `ADMIN_TOKEN` | Opens the review page at `/admin`. 24 characters at least; without it the page does not exist |
+| `REPORT_WEBHOOK_URL` | HTTPS address called when a message is reported. The message itself is never sent |
+| `TRUST_PROXY` | Behind a reverse proxy, the number of proxies or their addresses, so that visitors are not all counted as one. Not needed on Railway |
+| `PUBLIC_URL` | Public address of the service, used in that notification |
+
+## Moderation
+
+A message disappears for everyone at its first report, until someone reviews it at `/admin` and restores or deletes it. Only a person who received a message can report it. A restored message cannot be hidden again by a report. If more than 30 messages are hidden within an hour, further reports only alert the owner, so that nobody can empty the sky.
+
 ## API
 
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| `POST` | `/api/message` | Send a new message |
-| `POST` | `/api/message/random` | Get a random message |
-| `POST` | `/api/report` | Report inappropriate content |
-| `GET` | `/api/stats` | Get total message count |
-| `GET` | `/health` | Health check endpoint |
+| Method | Path | Purpose |
+|---|---|---|
+| `POST` | `/api/message` | Send `{ "content", "exclude" }`, get a message in return |
+| `POST` | `/api/signals` | List your own signals (header `X-Echo-Key`) |
+| `POST` | `/api/report` | Report `{ "messageId", "reportToken" }` |
+| `GET` | `/api/stats` | Number of visitors' signals on their way |
+| `GET` | `/api/version` | Running version |
+| `GET` | `/health` | Health check |
 
-<details>
-<summary>📝 API Examples</summary>
-
-**Send a message:**
 ```bash
 curl -X POST http://localhost:3000/api/message \
   -H "Content-Type: application/json" \
-  -d '{"content": "Hello from the void"}'
-```
-
-**Receive a message:**
-```bash
-curl -X POST http://localhost:3000/api/message/random \
-  -H "Content-Type: application/json" \
-  -d '{"exclude": []}'
-```
-
-</details>
-
-## Project Structure
-
-```
-echo/
-├── server.js              # Express backend
-├── public/
-│   ├── index.html         # Frontend (HTML + CSS)
-│   ├── app.js             # Frontend JavaScript
-│   ├── manifest.json      # PWA manifest
-│   ├── sw.js              # Service worker
-│   └── icon-*.png         # App icons
-├── .github/workflows/     # CI/CD pipeline
-├── Dockerfile
-├── docker-compose.yml
-└── README.md
+  -d '{"content": "Is anyone awake?"}'
 ```
 
 ## Security
 
-- 🛡️ **Helmet.js** — Security headers (XSS, clickjacking protection)
-- 🔐 **Strict CSP** — No unsafe-inline scripts
-- ⏱️ **Rate limiting** — 5 messages per 2 minutes per IP
-- ✅ **Input validation** — 140 character limit
-- 💉 **SQL protection** — Prepared statements only
-- 🤖 **Auto-moderation** — Community-driven content removal
+- Strict Content Security Policy: no inline script or style, Trusted Types enforced, everything self-hosted.
+- The image runs as an unprivileged user, without npm, under the Node.js permission model: it can only read its code and read and write `/data`.
+- Install scripts are disabled, new package versions wait seven days, actions are pinned by commit, and images ship with a bill of materials and a provenance attestation.
+- Writes are rate limited by the minute and by the day (60 messages and 10 reports per household), only accepted from the site itself, and go through prepared statements.
 
-## Docker Tags
+To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
-| Tag | Description |
-|-----|-------------|
-| `latest` | Latest stable release |
-| `1.3.0` | Specific version |
-| `1.3` | Latest patch of 1.3.x |
-| `1` | Latest 1.x.x version |
+## Development
+
+Express 5 and SQLite on the server, plain HTML, CSS and JavaScript in the browser, no build step.
+
+```bash
+npm test
+```
+
+When an asset changes, bump `APP_VERSION` and `CACHE_NAME` in `public/sw.js` and every `?v=` in `public/`; a test checks that they agree.
+
+Historical transmissions live in [`signals/historical.json`](signals/historical.json). Each one carries its exact words, its date and time (UTC) and the page where both were checked. For the Evpatoria message only the day is known.
+
+## Photographs
+
+| Image | Credit |
+|---|---|
+| Earth at sunset, 2011 | [NASA](https://images.nasa.gov/details/iss027e012224), Expedition 27. Top faded to black |
+| Earthset from Orion, 2026 | [NASA](https://images.nasa.gov/details/art002e021278), Artemis II |
+| Jupiter, 2019 | [NASA/JPL-Caltech/SwRI/MSSS](https://images.nasa.gov/details/PIA22946), enhanced image by Kevin M. Gill, [CC BY](https://creativecommons.org/licenses/by/) |
+| Saturn, 2013 | [NASA/JPL-Caltech/SSI](https://images.nasa.gov/details/PIA17172), Cassini |
+| Neptune, 1989 | [NASA/JPL](https://images.nasa.gov/details/PIA01492), Voyager 2. Blacks deepened |
+| Pale Blue Dot, 1990 | [NASA/JPL-Caltech](https://images.nasa.gov/details/PIA23645), Voyager 1, processed in 2020 |
+| Hubble eXtreme Deep Field, 2012 | [NASA; ESA](https://images.nasa.gov/details/GSFC_20171208_Archive_e001651); G. Illingworth, D. Magee, and P. Oesch, University of California, Santa Cruz; R. Bouwens, Leiden University; and the HUDF09 Team |
+
+All of them were cropped and compressed. NASA does not endorse this project.
 
 ## License
 
-This project is licensed under a modified MIT License:
-
-- ✅ **Attribution required** — Credit the original author
-- 📧 **Permission required for commercial use** — Contact author first
-
-See [LICENSE](LICENSE) for details.
-
-## Author
-
-Created with 💜 by [@GitCroque](https://github.com/GitCroque)
-
----
-
-<p align="center">
-  <i>"Somewhere, someone is listening"</i>
-</p>
+Modified MIT: attribution required, permission needed for commercial use. See [LICENSE](LICENSE). The photographs keep their own terms.
