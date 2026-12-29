@@ -70,7 +70,7 @@ curl -X POST http://localhost:3000/api/message \
 - Strict Content Security Policy: no inline script or style, Trusted Types enforced, everything self-hosted.
 - The image runs as an unprivileged user, without npm, under the Node.js permission model: it can only read its code and read and write `/data`.
 - Install scripts are disabled, new package versions wait seven days, actions are pinned by commit, and images ship with a bill of materials and a provenance attestation.
-- Writes are rate limited by the minute and by the day (60 messages and 10 reports per household), only accepted from the site itself, and go through prepared statements.
+- Writes are rate limited by the minute and by the day (60 messages and 10 reports per household, counted under a keyed hash that is forgotten after a day), only accepted from the site itself, and go through prepared statements.
 
 To report a vulnerability, see [SECURITY.md](SECURITY.md).
 

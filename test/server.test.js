@@ -364,7 +364,7 @@ describe('POST /api/report', () => {
     assert.equal(alerts.length, 1);
     assert.equal(alerts[0].url, 'https://hooks.example/alert');
     assert.ok(alerts[0].body.includes(String(id)));
-    assert.ok(alerts[0].body.includes('https://echo.example/admin'));
+    assert.equal(JSON.parse(alerts[0].body).text.split(' ').at(-1), 'https://echo.example/admin');
     assert.ok(!alerts[0].body.includes('Offensive'));
   });
 
@@ -770,6 +770,26 @@ describe('Rate limiting', () => {
 
     t.mock.timers.tick(24 * 60 * 60 * 1000 + 1000);
     assert.equal((await from('2001:db8:1:ff::1')).status, 201);
+  });
+
+  it('remembers the daily count after a restart, without the address', async () => {
+    const options = { appSecret: 'test-secret', historicalSignals: [], secureCookies: false, trustProxy: true };
+    const db = new Database(':memory:');
+    const from = (instance, ip) => supertest(instance.app)
+      .post('/api/message').set('X-Forwarded-For', ip).send({ content: 'Signal' });
+    for (let start = 0; start < 12; start += 1) {
+      const instance = createApp(db, options);
+      for (let index = 0; index < 5; index += 1) {
+        assert.equal((await from(instance, '203.0.113.7')).status, 201);
+      }
+      await instance.close();
+    }
+    const instance = createApp(db, options);
+    assert.equal((await from(instance, '203.0.113.7')).status, 429);
+    assert.equal((await from(instance, '203.0.113.8')).status, 201);
+    assert.ok(!JSON.stringify(db.prepare('SELECT * FROM daily_counts').all()).includes('203.0.113'));
+    await instance.close();
+    db.close();
   });
 
   it('blocks after 30 read requests', async () => {

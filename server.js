@@ -36,6 +36,7 @@ const URL_PATTERN = /\b(?:https?:\/\/|www\.)\S+|\b(?:[a-z0-9](?:[a-z0-9-]{0,61}[
 const HIDDEN_CHARACTERS = /[\p{Cc}\p{Cs}\p{Co}\p{Cn}\u115F\u1160\u2800\u3164\uFFA0]|(?![\u200C\u200D])\p{Cf}/gu;
 const VISIBLE_CHARACTER = /[\p{L}\p{N}\p{P}\p{S}]/u;
 const STACKED_MARKS = /(\p{M}{4})\p{M}+/gu;
+const ADMIN_PAGE = fs.readFileSync(path.join(__dirname, 'public', 'admin.html'), 'utf8');
 const ASSET_VERSION = fs.readFileSync(path.join(__dirname, 'public', 'sw.js'), 'utf8').match(/APP_VERSION = '(\d+)'/)[1];
 const SECURITY_CONTACT = 'https://github.com/letmiko-com/echo/security/advisories/new';
 const PERMISSIONS_POLICY = ['camera', 'geolocation', 'microphone', 'payment', 'usb', 'browsing-topics']
@@ -88,6 +89,32 @@ function parseTrustProxy(value) {
   return value;
 }
 
+function refuseForNow(res, waitMs) {
+  const waitTime = Math.ceil(waitMs / 1000);
+  res.set('Retry-After', String(waitTime));
+  return res.status(429).json({
+    error: `Too many requests. Please wait ${waitTime} seconds.`
+  });
+}
+
+// Kept in the database: the service may sleep or restart many times a day. The network
+// is stored as a keyed hash, and forgotten after a day.
+function createDailyLimiter({ db, max, name, secret }) {
+  const forget = db.prepare('DELETE FROM daily_counts WHERE started_at <= ?');
+  const count = db.prepare(`
+    INSERT INTO daily_counts (key, count, started_at) VALUES (?, 1, ?)
+    ON CONFLICT (key) DO UPDATE SET count = count + 1
+    RETURNING count, started_at
+  `);
+
+  return function limitByDay(req, res, next) {
+    const now = Date.now();
+    forget.run(now - DAY_MS);
+    const row = count.get(signValue(secret, `daily:${name}:${getClientNetwork(req, 56)}`), now);
+    return row.count > max ? refuseForNow(res, row.started_at + DAY_MS - now) : next();
+  };
+}
+
 function createRateLimiter(config) {
   const map = new Map();
   const cleanup = setInterval(() => {
@@ -101,7 +128,7 @@ function createRateLimiter(config) {
   cleanup.unref?.();
 
   function middleware(req, res, next) {
-    const ip = getClientNetwork(req, config.ipv6Prefix);
+    const ip = getClientNetwork(req);
     const now = Date.now();
 
     if (!map.has(ip)) {
@@ -120,11 +147,7 @@ function createRateLimiter(config) {
     }
 
     if (data.count >= config.max) {
-      const waitTime = Math.ceil((config.window - (now - data.windowStart)) / 1000);
-      res.set('Retry-After', String(waitTime));
-      return res.status(429).json({
-        error: `Too many requests. Please wait ${waitTime} seconds.`
-      });
+      return refuseForNow(res, config.window - (now - data.windowStart));
     }
 
     data.count += 1;
@@ -205,26 +228,17 @@ function safeEqual(a, b) {
   return crypto.timingSafeEqual(digest(a), digest(b));
 }
 
-function parseCookies(cookieHeader) {
-  if (!cookieHeader || typeof cookieHeader !== 'string') {
-    return {};
+function readCookie(cookieHeader, name) {
+  const pair = String(cookieHeader || '').split(';').find((part) => part.trim().startsWith(`${name}=`));
+  if (!pair) {
+    return '';
   }
-
-  return cookieHeader.split(';').reduce((cookies, pair) => {
-    const separatorIndex = pair.indexOf('=');
-    if (separatorIndex === -1) {
-      return cookies;
-    }
-
-    const key = pair.slice(0, separatorIndex).trim();
-    const value = pair.slice(separatorIndex + 1).trim();
-    try {
-      cookies[key] = decodeURIComponent(value);
-    } catch {
-      cookies[key] = value;
-    }
-    return cookies;
-  }, Object.create(null));
+  const value = pair.slice(pair.indexOf('=') + 1).trim();
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
 }
 
 function serializeCookie(name, value, options = {}) {
@@ -320,6 +334,14 @@ function initDb(db) {
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
       FOREIGN KEY (message_id) REFERENCES messages(id)
     )
+  `);
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS daily_counts (
+      key TEXT PRIMARY KEY,
+      count INTEGER NOT NULL,
+      started_at INTEGER NOT NULL
+    ) WITHOUT ROWID
   `);
 
   // All or nothing: an interrupted migration must not leave a reported signal visible.
@@ -483,15 +505,16 @@ function createReportNotifier({ fetchImpl = global.fetch, publicUrl, webhookUrl 
     return async () => false;
   }
 
+  const link = URL.canParse('/admin', publicUrl) ? new URL('/admin', publicUrl).href : 'page /admin';
+
   // The signal's own words never leave the server: the alert only points to the page.
   return async function notifyReport(messageId, hidden) {
     const state = hidden ? 'signalé et masqué' : 'signalé de nouveau, toujours visible';
-    const link = publicUrl ? ` ${publicUrl.replace(/\/+$/, '')}/admin` : '';
     try {
       const response = await fetchImpl(webhookUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: `Echo : signal n° ${messageId} ${state}. À relire :${link || ' page /admin'}` }),
+        body: JSON.stringify({ text: `Echo : signal n° ${messageId} ${state}. À relire : ${link}` }),
         signal: AbortSignal.timeout(5000)
       });
       if (!response.ok) {
@@ -528,8 +551,9 @@ function buildApp(options) {
   const rateLimiterRead = createRateLimiter({ window: 60 * 1000, max: 30 });
   const rateLimiterReport = createRateLimiter({ window: 10 * 60 * 1000, max: 5 });
   const rateLimiterLogin = createRateLimiter({ window: 15 * 60 * 1000, max: 10 });
-  const rateLimiterWriteDaily = createRateLimiter({ window: DAY_MS, max: DAILY_MESSAGES, ipv6Prefix: 56 });
-  const rateLimiterReportDaily = createRateLimiter({ window: DAY_MS, max: DAILY_REPORTS, ipv6Prefix: 56 });
+  const rateLimiterAdmin = createRateLimiter({ window: 60 * 1000, max: 120 });
+  const rateLimiterWriteDaily = createDailyLimiter({ db, max: DAILY_MESSAGES, name: 'message', secret: appSecret });
+  const rateLimiterReportDaily = createDailyLimiter({ db, max: DAILY_REPORTS, name: 'report', secret: appSecret });
   // Signing out or restarting closes every session, including a copied cookie.
   let sessionsClosedAt = Date.now();
 
@@ -592,9 +616,8 @@ function buildApp(options) {
       return res.status(404).json({ error: 'Not found' });
     }
     res.set('X-Robots-Tag', 'noindex');
-    return res.sendFile(path.join(__dirname, 'public', 'admin.html'), {
-      headers: { 'Cache-Control': 'no-cache' }
-    });
+    res.set('Cache-Control', 'no-cache');
+    return res.type('html').send(ADMIN_PAGE);
   });
 
   app.use(express.static(path.join(__dirname, 'public'), {
@@ -745,6 +768,7 @@ function buildApp(options) {
   admin.use((req, res, next) => (
     adminEnabled ? next() : res.status(404).json({ error: 'Not found' })
   ));
+  admin.use(rateLimiterAdmin);
 
   admin.post('/session', rateLimiterLogin, (req, res) => {
     const { token } = req.body || {};
@@ -763,7 +787,7 @@ function buildApp(options) {
   });
 
   admin.use((req, res, next) => {
-    const token = parseCookies(req.headers.cookie)[ADMIN_COOKIE_NAME];
+    const token = readCookie(req.headers.cookie, ADMIN_COOKIE_NAME);
     if (!verifySessionToken(adminSecret, token, ADMIN_SESSION_MAX_AGE_MS, sessionsClosedAt)) {
       return res.status(401).json({ error: 'Sign in first' });
     }
@@ -853,8 +877,7 @@ function buildApp(options) {
     rateLimiterRead.destroy();
     rateLimiterReport.destroy();
     rateLimiterLogin.destroy();
-    rateLimiterWriteDaily.destroy();
-    rateLimiterReportDaily.destroy();
+    rateLimiterAdmin.destroy();
   }
 
   return {
