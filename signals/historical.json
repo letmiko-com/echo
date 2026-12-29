@@ -1,0 +1,60 @@
+[
+  {
+    "id": "gagarin-1961",
+    "content": "Поехали!",
+    "lang": "ru",
+    "by": "Yuri Gagarin, Vostok 1",
+    "gloss": { "en": "“Let’s go!”", "fr": "« C’est parti ! »", "es": "«¡Vámonos!»", "de": "„Los geht’s!“", "it": "«Andiamo!»", "pt": "“Vamos lá!”", "ja": "「さあ、行こう！」", "zh": "“出发！”" },
+    "created_at": "1961-04-12T06:07:00Z",
+    "source": "https://www.esa.int/About_Us/ESA_history/50_years_of_humans_in_space/The_flight_of_Vostok_1"
+  },
+  {
+    "id": "evpatoria-1962",
+    "content": "МИР",
+    "lang": "ru",
+    "by": "Evpatoria",
+    "gloss": { "en": "“Peace”, or “world”: one word in Morse code, aimed at Venus.", "fr": "« Paix », ou « monde » : un seul mot en morse, visant Vénus.", "es": "«Paz», o «mundo»: una sola palabra en morse, dirigida a Venus.", "de": "„Frieden“ oder „Welt“: ein einziges Wort im Morsecode, auf die Venus gerichtet.", "it": "«Pace», o «mondo»: una sola parola in codice Morse, puntata verso Venere.", "pt": "“Paz”, ou “mundo”: uma só palavra em código Morse, apontada para Vênus.", "ja": "「平和」または「世界」。金星に向けて送られた、モールス信号の一語。", "zh": "“和平”，也有“世界”之意：用摩尔斯电码向金星发出的一个词。" },
+    "created_at": "1962-11-19T12:00:00Z",
+    "source": "https://www.aip.org/history/article-spotlight-gabriela-radulescu-on-soviet-seti-july-24-2026"
+  },
+  {
+    "id": "apollo-8-1968",
+    "content": "God bless all of you, all of you on the good Earth.",
+    "lang": "en",
+    "by": "Frank Borman, Apollo 8",
+    "created_at": "1968-12-25T02:59:36Z",
+    "source": "https://www.nasa.gov/wp-content/uploads/static/history/SP-4029/Apollo_08i_Timeline.htm"
+  },
+  {
+    "id": "apollo-11-landing-1969",
+    "content": "Houston, Tranquility Base here. The Eagle has landed.",
+    "lang": "en",
+    "by": "Neil Armstrong, Apollo 11",
+    "created_at": "1969-07-20T20:17:58Z",
+    "source": "https://apollojournals.org/alsj/a11/a11.landing.html"
+  },
+  {
+    "id": "apollo-11-step-1969",
+    "content": "That’s one small step for [a] man, one giant leap for mankind.",
+    "lang": "en",
+    "by": "Neil Armstrong, Apollo 11",
+    "created_at": "1969-07-21T02:56:23Z",
+    "source": "https://www.nasa.gov/mission/apollo-11/"
+  },
+  {
+    "id": "apollo-13-1970",
+    "content": "Houston, we’ve had a problem.",
+    "lang": "en",
+    "by": "Jim Lovell, Apollo 13",
+    "created_at": "1970-04-14T03:08:35Z",
+    "source": "https://www.nasa.gov/wp-content/uploads/static/history/SP-4029/Apollo_13h_Timeline.htm"
+  },
+  {
+    "id": "apollo-17-1972",
+    "content": "And, as we leave the Moon at Taurus-Littrow, we leave as we came and, God willing, as we shall return, with peace and hope for all mankind.",
+    "lang": "en",
+    "by": "Gene Cernan, Apollo 17",
+    "created_at": "1972-12-14T05:34:00Z",
+    "source": "https://apollojournals.org/alsj/a17/a17.clsout3.html"
+  }
+]

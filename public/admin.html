@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#000000">
+  <title>Echo, relecture</title>
+  <link rel="icon" type="image/png" href="/favicon.png?v=30">
+  <link rel="stylesheet" href="/style.css?v=30">
+  <link rel="stylesheet" href="/admin.css?v=30">
+</head>
+<body>
+  <header class="nav over">
+    <a class="brand" href="/">Echo</a>
+    <nav><button id="leave" type="button" hidden>Se déconnecter</button></nav>
+  </header>
+  <main class="mine">
+    <h1>Relecture</h1>
+    <p class="lead" id="status" role="status"></p>
+    <form id="login" hidden>
+      <label class="sr" for="token">Jeton d’administration</label>
+      <input id="token" type="password" autocomplete="current-password" placeholder="Jeton d’administration" required>
+      <button class="cta" type="submit">Entrer</button>
+    </form>
+    <ol id="signals"></ol>
+  </main>
+  <script src="/admin.js?v=30"></script>
+</body>
+</html>

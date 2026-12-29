@@ -1,0 +1,12 @@
+.mine h1 { font-size: clamp(34px, 4vw, 56px); }
+#login { margin: 40px 0 0; align-items: center; }
+#login .cta { margin: 0; }
+input { flex: 1; min-width: 0; height: 48px; font: inherit; color: inherit; background: none; border: 0; caret-color: var(--link); }
+input:focus-visible { outline: 0; }
+input::placeholder { color: #a8a8ad; opacity: 1; }
+.choices { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 22px; }
+.mine .choices .cta { margin: 0; }
+.cta.plain { background: #333336; }
+.cta.plain:hover { background: #48484a; }
+.cta.danger { background: #b3261e; }
+.cta.danger:hover { background: #c9342b; }

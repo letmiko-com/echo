@@ -7,14 +7,55 @@ const Database = require('better-sqlite3');
 const path = require('path');
 const fs = require('fs');
 const pkg = require('./package.json');
+const HISTORICAL_SIGNALS = require('./signals/historical.json');
 
 const DEFAULT_PORT = 3000;
 const MESSAGE_MAX_LENGTH = 140;
-const REPORT_THRESHOLD = 3;
-const ACCESS_COOKIE_NAME = 'echo_access';
-const ACCESS_TOKEN_MAX_AGE_MS = 24 * 60 * 60 * 1000;
-const ACCESS_SECRET_FILE = 'app-secret.key';
+const EXCLUDE_MAX = 500;
+const OWN_SIGNALS_MAX = 50;
+const APP_SECRET_FILE = 'app-secret.key';
+// Above this many callers in one window, the oldest counter is dropped.
+const RATE_LIMIT_MAX_CLIENTS = 20000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+// What one household may do in a day: far more than a visitor needs, far less than
+// it takes to flood the sky or to hide it.
+const DAILY_MESSAGES = 60;
+const DAILY_REPORTS = 10;
+// Beyond this many signals hidden in one hour, all visitors together, reports still
+// alert the owner but stop hiding: nobody can empty the sky.
+const HIDDEN_PER_HOUR_MAX = 30;
+const ADMIN_COOKIE_NAME = 'echo_admin';
+const ADMIN_TOKEN_MIN_LENGTH = 24;
+const ADMIN_SESSION_MAX_AGE_MS = 12 * 60 * 60 * 1000;
+const OWNER_KEY_HEADER = 'X-Echo-Key';
+const OWNER_KEY_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 const URL_PATTERN = /\b(?:https?:\/\/|www\.)\S+|\b(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}(?:\/\S*)?\b/i;
+
+// Controls, bidirectional overrides and invisible characters can disguise a text.
+// The joiners stay (U+200C, U+200D): emoji and several scripts need them.
+const HIDDEN_CHARACTERS = /[\p{Cc}\p{Cs}\p{Co}\p{Cn}\u115F\u1160\u2800\u3164\uFFA0]|(?![\u200C\u200D])\p{Cf}/gu;
+const VISIBLE_CHARACTER = /[\p{L}\p{N}\p{P}\p{S}]/u;
+const STACKED_MARKS = /(\p{M}{4})\p{M}+/gu;
+const ASSET_VERSION = fs.readFileSync(path.join(__dirname, 'public', 'sw.js'), 'utf8').match(/APP_VERSION = '(\d+)'/)[1];
+const SECURITY_CONTACT = 'https://github.com/letmiko-com/echo/security/advisories/new';
+const PERMISSIONS_POLICY = ['camera', 'geolocation', 'microphone', 'payment', 'usb', 'browsing-topics']
+  .map((feature) => `${feature}=()`)
+  .join(', ');
+
+function cleanText(value) {
+  return value
+    .normalize('NFC')
+    .replace(/\s+/gu, ' ')
+    .replace(HIDDEN_CHARACTERS, '')
+    .replace(STACKED_MARKS, '$1')
+    .trim();
+}
+
+// Full-width dots, invisible joiners and combining marks do not hide a link.
+function containsLink(value) {
+  return URL_PATTERN.test(value)
+    || URL_PATTERN.test(value.normalize('NFKC').replace(/[\u200C\u200D]|\p{M}/gu, ''));
+}
 
 function isDatabaseLike(value) {
   return Boolean(
@@ -60,16 +101,20 @@ function createRateLimiter(config) {
   cleanup.unref?.();
 
   function middleware(req, res, next) {
-    const ip = getClientIp(req);
+    const ip = getClientNetwork(req, config.ipv6Prefix);
     const now = Date.now();
 
     if (!map.has(ip)) {
+      if (map.size >= RATE_LIMIT_MAX_CLIENTS) {
+        map.delete(map.keys().next().value);
+      }
       map.set(ip, { count: 1, windowStart: now });
       return next();
     }
 
     const data = map.get(ip);
     if (now - data.windowStart > config.window) {
+      map.delete(ip);
       map.set(ip, { count: 1, windowStart: now });
       return next();
     }
@@ -121,7 +166,7 @@ function signValue(secret, value) {
   return crypto.createHmac('sha256', secret).update(value).digest('base64url');
 }
 
-function createAccessToken(secret) {
+function createSessionToken(secret) {
   const payload = Buffer.from(JSON.stringify({
     issuedAt: Date.now(),
     version: 1
@@ -130,7 +175,7 @@ function createAccessToken(secret) {
   return `${payload}.${signature}`;
 }
 
-function verifyAccessToken(secret, token, maxAgeMs) {
+function verifySessionToken(secret, token, maxAgeMs, closedAt) {
   if (!token || typeof token !== 'string') {
     return false;
   }
@@ -140,11 +185,7 @@ function verifyAccessToken(secret, token, maxAgeMs) {
     return false;
   }
 
-  const expectedSignature = signValue(secret, payload);
-  if (signature.length !== expectedSignature.length) {
-    return false;
-  }
-  if (!crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expectedSignature))) {
+  if (!safeEqual(signature, signValue(secret, payload))) {
     return false;
   }
 
@@ -153,10 +194,15 @@ function verifyAccessToken(secret, token, maxAgeMs) {
     if (!data || typeof data.issuedAt !== 'number') {
       return false;
     }
-    return (Date.now() - data.issuedAt) <= maxAgeMs;
+    return data.issuedAt >= closedAt && (Date.now() - data.issuedAt) <= maxAgeMs;
   } catch {
     return false;
   }
+}
+
+function safeEqual(a, b) {
+  const digest = (value) => crypto.createHash('sha256').update(String(value)).digest();
+  return crypto.timingSafeEqual(digest(a), digest(b));
 }
 
 function parseCookies(cookieHeader) {
@@ -178,7 +224,7 @@ function parseCookies(cookieHeader) {
       cookies[key] = value;
     }
     return cookies;
-  }, {});
+  }, Object.create(null));
 }
 
 function serializeCookie(name, value, options = {}) {
@@ -220,41 +266,6 @@ function normalizeIp(ip) {
   return value;
 }
 
-function isPrivateOrReservedIp(ip) {
-  const normalized = normalizeIp(ip);
-  if (!normalized) {
-    return true;
-  }
-
-  if (normalized === '::1') {
-    return true;
-  }
-
-  if (normalized.includes(':')) {
-    const lower = normalized.toLowerCase();
-    return lower.startsWith('fc')
-      || lower.startsWith('fd')
-      || lower.startsWith('fe8')
-      || lower.startsWith('fe9')
-      || lower.startsWith('fea')
-      || lower.startsWith('feb');
-  }
-
-  const octets = normalized.split('.').map(Number);
-  if (octets.length !== 4 || octets.some(Number.isNaN)) {
-    return true;
-  }
-
-  const [a, b] = octets;
-  return a === 0
-    || a === 10
-    || a === 127
-    || (a === 169 && b === 254)
-    || (a === 172 && b >= 16 && b <= 31)
-    || (a === 192 && b === 168)
-    || (a === 100 && b >= 64 && b <= 127);
-}
-
 function getClientIp(req) {
   // Railway appends its own relay to X-Forwarded-For, so req.ip is an address
   // shared by many visitors there. X-Real-IP is the header it documents for them.
@@ -268,63 +279,30 @@ function getClientIp(req) {
   return normalizeIp(req.ip || req.socket?.remoteAddress || '');
 }
 
-function extractCountry(data) {
-  if (!data || typeof data !== 'object') {
-    return null;
+// One device can change address at will inside its IPv6 /64, and one household often
+// holds a whole /56: short limits count the first, daily limits the second.
+function getClientNetwork(req, prefix = 64) {
+  const ip = getClientIp(req);
+  if (!net.isIPv6(ip)) {
+    return ip;
   }
 
-  if (typeof data.country === 'string' && data.country.trim()) {
-    return data.country.trim();
-  }
-  if (typeof data.country_name === 'string' && data.country_name.trim()) {
-    return data.country_name.trim();
-  }
-
-  return null;
-}
-
-function createCountryLookup(options) {
-  const enabled = options.countryLookupEnabled;
-  const urlTemplate = options.countryLookupUrlTemplate;
-  const fetchImpl = options.fetchImpl || global.fetch;
-
-  return async function getCountryFromIP(ip) {
-    const normalizedIp = normalizeIp(ip);
-    if (!enabled || !urlTemplate || !urlTemplate.startsWith('https://') || !fetchImpl) {
-      return null;
-    }
-
-    if (!normalizedIp || isPrivateOrReservedIp(normalizedIp)) {
-      return null;
-    }
-
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 1500);
-    timeout.unref?.();
-
-    try {
-      const response = await fetchImpl(
-        urlTemplate.replace('{ip}', encodeURIComponent(normalizedIp)),
-        {
-          headers: { Accept: 'application/json' },
-          signal: controller.signal
-        }
-      );
-
-      if (!response.ok) {
-        return null;
-      }
-
-      return extractCountry(await response.json());
-    } catch {
-      return null;
-    } finally {
-      clearTimeout(timeout);
-    }
-  };
+  const [head, tail = ''] = ip.split('%')[0].toLowerCase().split('::');
+  const before = head ? head.split(':') : [];
+  const after = tail ? tail.split(':') : [];
+  const missing = ip.includes('::') ? 8 - before.length - after.length : 0;
+  const groups = [...before, ...Array(Math.max(missing, 0)).fill('0'), ...after];
+  const network = groups.slice(0, 4).map((group, index) => {
+    const kept = Math.min(16, Math.max(0, prefix - index * 16));
+    return (Number.parseInt(group, 16) & (0xffff << (16 - kept)) & 0xffff).toString(16);
+  });
+  return `${network.join(':')}::/${prefix}`;
 }
 
 function initDb(db) {
+  // Overwrite deleted signals on disk instead of only unlinking them.
+  db.pragma('secure_delete = ON');
+
   db.exec(`
     CREATE TABLE IF NOT EXISTS messages (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -333,12 +311,6 @@ function initDb(db) {
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     )
   `);
-
-  try {
-    db.exec('ALTER TABLE messages ADD COLUMN country TEXT');
-  } catch {
-    // Migration already applied.
-  }
 
   db.exec(`
     CREATE TABLE IF NOT EXISTS reports (
@@ -350,11 +322,32 @@ function initDb(db) {
     )
   `);
 
-  try {
-    db.exec('ALTER TABLE reports ADD COLUMN reporter_hash TEXT');
-  } catch {
-    // Migration already applied.
-  }
+  // All or nothing: an interrupted migration must not leave a reported signal visible.
+  db.transaction(() => {
+    const columnsOf = (table) => new Set(db.pragma(`table_info(${table})`).map((column) => column.name));
+    const reports = columnsOf('reports');
+    const messages = columnsOf('messages');
+    if (!reports.has('reporter_hash')) {
+      db.exec('ALTER TABLE reports ADD COLUMN reporter_hash TEXT');
+    }
+    if (!reports.has('resolved_at')) {
+      db.exec('ALTER TABLE reports ADD COLUMN resolved_at DATETIME');
+    }
+    if (!messages.has('received_count')) {
+      db.exec('ALTER TABLE messages ADD COLUMN received_count INTEGER NOT NULL DEFAULT 0');
+    }
+    if (!messages.has('owner_hash')) {
+      db.exec('ALTER TABLE messages ADD COLUMN owner_hash TEXT');
+    }
+    if (!messages.has('reviewed_at')) {
+      db.exec('ALTER TABLE messages ADD COLUMN reviewed_at DATETIME');
+    }
+    if (!messages.has('status')) {
+      db.exec("ALTER TABLE messages ADD COLUMN status TEXT NOT NULL DEFAULT 'visible'");
+      // Signals reported under the former three-report rule go to review too.
+      db.exec("UPDATE messages SET status = 'hidden' WHERE id IN (SELECT message_id FROM reports)");
+    }
+  })();
 
   db.exec('CREATE INDEX IF NOT EXISTS idx_reports_message_id ON reports(message_id)');
   db.exec('CREATE INDEX IF NOT EXISTS idx_messages_created_at ON messages(created_at)');
@@ -364,22 +357,87 @@ function initDb(db) {
     WHERE reporter_hash IS NOT NULL
   `);
 
+  db.exec('CREATE INDEX IF NOT EXISTS idx_messages_owner_hash ON messages(owner_hash)');
+
+  const isoDate = (column) => `strftime('%Y-%m-%dT%H:%M:%SZ', ${column})`;
+
   const stmts = {
-    insertMessage: db.prepare('INSERT INTO messages (content, country) VALUES (?, ?)'),
-    updateCountry: db.prepare('UPDATE messages SET country = ? WHERE id = ?'),
-    getRandomMessage: db.prepare("SELECT id, content, country, strftime('%Y-%m-%dT%H:%M:%SZ', created_at) AS created_at FROM messages ORDER BY RANDOM() LIMIT 1"),
-    getRandomMessageExcluding: db.prepare("SELECT id, content, country, strftime('%Y-%m-%dT%H:%M:%SZ', created_at) AS created_at FROM messages WHERE id NOT IN (SELECT value FROM json_each(?)) ORDER BY RANDOM() LIMIT 1"),
-    countMessages: db.prepare('SELECT COUNT(*) as total FROM messages'),
-    checkMessage: db.prepare('SELECT id FROM messages WHERE id = ?'),
+    insertMessage: db.prepare('INSERT INTO messages (content, owner_hash) VALUES (?, ?)'),
+    getCreatedAt: db.prepare(`SELECT ${isoDate('created_at')} AS created_at FROM messages WHERE id = ?`),
+    // Least received first, so that every signal ends up being read by someone.
+    pickMessage: db.prepare(`
+      SELECT id, content, ${isoDate('created_at')} AS created_at
+      FROM messages
+      WHERE status = 'visible'
+        AND id NOT IN (SELECT value FROM json_each(?))
+        AND (owner_hash IS NULL OR owner_hash <> ?)
+      ORDER BY received_count ASC, RANDOM()
+      LIMIT 1
+    `),
+    markReceived: db.prepare('UPDATE messages SET received_count = received_count + 1 WHERE id = ?'),
+    ownMessages: db.prepare(`
+      SELECT id, content, status, received_count, ${isoDate('created_at')} AS created_at
+      FROM messages
+      WHERE owner_hash = ?
+      ORDER BY created_at DESC, id DESC
+      LIMIT ${OWN_SIGNALS_MAX}
+    `),
+    countMessages: db.prepare("SELECT COUNT(*) as total FROM messages WHERE status = 'visible'"),
+    getModerationState: db.prepare('SELECT id, status, reviewed_at FROM messages WHERE id = ?'),
+    hideMessage: db.prepare("UPDATE messages SET status = 'hidden' WHERE id = ?"),
+    restoreMessage: db.prepare("UPDATE messages SET status = 'visible', reviewed_at = CURRENT_TIMESTAMP WHERE id = ?"),
     insertReport: db.prepare('INSERT INTO reports (message_id, reason, reporter_hash) VALUES (?, ?, ?)'),
-    countReports: db.prepare('SELECT COUNT(*) as count FROM reports WHERE message_id = ?'),
     deleteReports: db.prepare('DELETE FROM reports WHERE message_id = ?'),
+    // Kept after a restore, so that the same person cannot report the signal again.
+    resolveReports: db.prepare('UPDATE reports SET resolved_at = CURRENT_TIMESTAMP WHERE message_id = ? AND resolved_at IS NULL'),
     deleteMessage: db.prepare('DELETE FROM messages WHERE id = ?'),
+    reviewQueue: db.prepare(`
+      SELECT m.id, m.content, m.status, m.received_count,
+        ${isoDate('m.created_at')} AS created_at,
+        COUNT(r.id) AS report_count,
+        ${isoDate('MAX(r.created_at)')} AS reported_at
+      FROM messages m
+      LEFT JOIN reports r ON r.message_id = m.id AND r.resolved_at IS NULL
+      WHERE m.status = 'hidden' OR r.id IS NOT NULL
+      GROUP BY m.id
+      ORDER BY m.status = 'hidden' DESC, reported_at DESC
+    `),
     healthCheck: db.prepare('SELECT 1'),
   };
 
-  const autoModerate = db.transaction((messageId, reason, reporterHash) => {
-    const message = stmts.checkMessage.get(messageId);
+  let total = null;
+  const countVisible = () => {
+    total ??= stmts.countMessages.get().total;
+    return total;
+  };
+  const addMessage = (content, ownerHash) => {
+    total = null;
+    return Number(stmts.insertMessage.run(content, ownerHash).lastInsertRowid);
+  };
+
+  const receiveMessage = db.transaction((excludeIds, ownerHash) => {
+    const message = stmts.pickMessage.get(JSON.stringify(excludeIds), ownerHash || '');
+    if (message) {
+      stmts.markReceived.run(message.id);
+    }
+    return message || null;
+  });
+
+  let hiddenRecently = [];
+  function mayHide() {
+    const hourAgo = Date.now() - 60 * 60 * 1000;
+    hiddenRecently = hiddenRecently.filter((time) => time > hourAgo);
+    if (hiddenRecently.length >= HIDDEN_PER_HOUR_MAX) {
+      return false;
+    }
+    hiddenRecently.push(Date.now());
+    return true;
+  }
+
+  // One report hides a signal until the owner has reviewed it. Once restored,
+  // it stays visible: later reports only put it back in the review queue.
+  const reportMessage = db.transaction((messageId, reason, reporterHash) => {
+    const message = stmts.getModerationState.get(messageId);
     if (!message) {
       return { notFound: true };
     }
@@ -393,39 +451,87 @@ function initDb(db) {
       throw error;
     }
 
-    const { count } = stmts.countReports.get(messageId);
-    if (count >= REPORT_THRESHOLD) {
-      stmts.deleteReports.run(messageId);
-      stmts.deleteMessage.run(messageId);
-      return { deleted: true, count };
+    const alreadyHidden = message.status === 'hidden';
+    const hidden = alreadyHidden || (!message.reviewed_at && mayHide());
+    if (hidden && !alreadyHidden) {
+      stmts.hideMessage.run(messageId);
+      total = null;
     }
-
-    return { deleted: false, count };
+    return { hidden };
   });
 
-  return { autoModerate, stmts };
+  const reviewMessage = db.transaction((messageId, action) => {
+    if (!stmts.getModerationState.get(messageId)) {
+      return false;
+    }
+    if (action === 'delete') {
+      stmts.deleteReports.run(messageId);
+      stmts.deleteMessage.run(messageId);
+    } else {
+      stmts.resolveReports.run(messageId);
+      stmts.restoreMessage.run(messageId);
+    }
+    total = null;
+    return true;
+  });
+
+  return { addMessage, countVisible, receiveMessage, reportMessage, reviewMessage, stmts };
+}
+
+function createReportNotifier({ fetchImpl = global.fetch, publicUrl, webhookUrl }) {
+  if (!webhookUrl || !webhookUrl.startsWith('https://')) {
+    return async () => false;
+  }
+
+  // The signal's own words never leave the server: the alert only points to the page.
+  return async function notifyReport(messageId, hidden) {
+    const state = hidden ? 'signalé et masqué' : 'signalé de nouveau, toujours visible';
+    const link = publicUrl ? ` ${publicUrl.replace(/\/+$/, '')}/admin` : '';
+    try {
+      const response = await fetchImpl(webhookUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: `Echo : signal n° ${messageId} ${state}. À relire :${link || ' page /admin'}` }),
+        signal: AbortSignal.timeout(5000)
+      });
+      if (!response.ok) {
+        console.error(`Report notification refused: HTTP ${response.status}`);
+      }
+      return response.ok;
+    } catch (error) {
+      console.error('Report notification failed:', error.name);
+      return false;
+    }
+  };
 }
 
 function buildApp(options) {
   const {
+    adminToken,
     appSecret,
-    countryLookupEnabled,
-    countryLookupUrlTemplate,
     db,
     fetchImpl,
+    historicalSignals,
+    publicUrl,
+    reportWebhookUrl,
     secureCookies,
     trustProxy,
     trustRealIp
   } = options;
 
-  const { autoModerate, stmts } = initDb(db);
-  const getCountryFromIP = createCountryLookup({
-    countryLookupEnabled,
-    countryLookupUrlTemplate,
-    fetchImpl
-  });
+  const { addMessage, countVisible, receiveMessage, reportMessage, reviewMessage, stmts } = initDb(db);
+  const notifyReport = createReportNotifier({ fetchImpl, publicUrl, webhookUrl: reportWebhookUrl });
+  const adminEnabled = typeof adminToken === 'string' && adminToken.length >= ADMIN_TOKEN_MIN_LENGTH;
+  // Derived from both secrets: changing ADMIN_TOKEN closes every open session.
+  const adminSecret = adminEnabled ? signValue(appSecret, `admin:${adminToken}`) : null;
   const rateLimiterWrite = createRateLimiter({ window: 2 * 60 * 1000, max: 5 });
   const rateLimiterRead = createRateLimiter({ window: 60 * 1000, max: 30 });
+  const rateLimiterReport = createRateLimiter({ window: 10 * 60 * 1000, max: 5 });
+  const rateLimiterLogin = createRateLimiter({ window: 15 * 60 * 1000, max: 10 });
+  const rateLimiterWriteDaily = createRateLimiter({ window: DAY_MS, max: DAILY_MESSAGES, ipv6Prefix: 56 });
+  const rateLimiterReportDaily = createRateLimiter({ window: DAY_MS, max: DAILY_REPORTS, ipv6Prefix: 56 });
+  // Signing out or restarting closes every session, including a copied cookie.
+  let sessionsClosedAt = Date.now();
 
   const app = express();
   app.set('trust proxy', trustProxy);
@@ -436,7 +542,7 @@ function buildApp(options) {
       directives: {
         defaultSrc: ["'self'"],
         scriptSrc: ["'self'"],
-        styleSrc: ["'self'", "'unsafe-inline'"],
+        styleSrc: ["'self'"],
         fontSrc: ["'self'"],
         imgSrc: ["'self'", "data:"],
         connectSrc: ["'self'"],
@@ -445,20 +551,50 @@ function buildApp(options) {
         baseUri: ["'none'"],
         formAction: ["'self'"],
         frameAncestors: ["'none'"],
+        manifestSrc: ["'self'"],
+        workerSrc: ["'self'"],
+        requireTrustedTypesFor: ["'script'"],
+        trustedTypes: ['echo'],
         upgradeInsecureRequests: []
       }
     },
-    crossOriginEmbedderPolicy: false,
-    referrerPolicy: { policy: 'no-referrer' }
+    crossOriginEmbedderPolicy: { policy: 'require-corp' },
+    referrerPolicy: { policy: 'no-referrer' },
+    xFrameOptions: { action: 'deny' }
   }));
+  app.use((req, res, next) => {
+    res.set('Permissions-Policy', PERMISSIONS_POLICY);
+    next();
+  });
 
   app.disable('x-powered-by');
   app.use(compression());
-  app.use(express.json({ limit: '10kb' }));
 
+  // Nothing outside this site has a reason to write here. Browsers always send
+  // Sec-Fetch-Site; scripts that omit it carry no visitor's cookies.
   app.use('/api', (req, res, next) => {
     res.set('Cache-Control', 'no-store');
-    next();
+    const origin = req.get('Sec-Fetch-Site');
+    if (origin && origin !== 'same-origin' && !['GET', 'HEAD'].includes(req.method)) {
+      return res.status(403).json({ error: 'Cross-site requests are not allowed' });
+    }
+    return next();
+  });
+  app.use(express.json({ limit: '10kb' }));
+
+  app.get('/.well-known/security.txt', (req, res) => {
+    const expires = new Date(Date.now() + 180 * 24 * 60 * 60 * 1000).toISOString();
+    res.type('text/plain').send(`Contact: ${SECURITY_CONTACT}\nExpires: ${expires}\nPreferred-Languages: fr, en\n`);
+  });
+
+  app.get(['/admin', '/admin.html'], (req, res) => {
+    if (!adminEnabled) {
+      return res.status(404).json({ error: 'Not found' });
+    }
+    res.set('X-Robots-Tag', 'noindex');
+    return res.sendFile(path.join(__dirname, 'public', 'admin.html'), {
+      headers: { 'Cache-Control': 'no-cache' }
+    });
   });
 
   app.use(express.static(path.join(__dirname, 'public'), {
@@ -469,122 +605,121 @@ function buildApp(options) {
       // otherwise browsers and the CDN pin old asset versions for a day.
       if (filePath.endsWith('.html') || filePath.endsWith('sw.js')) {
         res.set('Cache-Control', 'no-cache');
+        return;
+      }
+      // Asked under another version number, a file must not be kept under that name:
+      // the CDN would go on serving it once that version is really out.
+      const { v } = res.req.query;
+      if (v !== undefined && v !== ASSET_VERSION) {
+        res.set('Cache-Control', 'no-store');
       }
     }
   }));
 
-  function requireReceiveAccess(req, res, next) {
-    const cookies = parseCookies(req.headers.cookie);
-    const token = cookies[ACCESS_COOKIE_NAME];
-    if (!verifyAccessToken(appSecret, token, ACCESS_TOKEN_MAX_AGE_MS)) {
-      return res.status(403).json({
-        error: 'Send a signal before receiving one.'
-      });
-    }
-
-    return next();
+  function getOwnerHash(req) {
+    const key = req.get(OWNER_KEY_HEADER);
+    return key && OWNER_KEY_PATTERN.test(key) ? signValue(appSecret, `owner:${key}`) : null;
   }
 
-  app.post('/api/message', rateLimiterWrite, async (req, res) => {
-    const { content } = req.body || {};
+  function getReportToken(messageId) {
+    return signValue(appSecret, `report:${messageId}`);
+  }
 
-    if (typeof content !== 'string') {
-      return res.status(400).json({ error: 'Message content is required' });
+  // People first. Historical transmissions only fill an otherwise empty sky,
+  // and are never counted with the visitors' signals.
+  function pickSignal(exclude, ownerHash, ownId) {
+    const seen = Array.isArray(exclude) ? exclude.slice(-EXCLUDE_MAX) : [];
+    const seenIds = seen.filter((id) => Number.isInteger(id) && id > 0);
+    if (ownId) {
+      seenIds.push(ownId);
     }
 
-    const trimmedContent = content.trim();
-    if (!trimmedContent) {
-      return res.status(400).json({ error: 'Message cannot be empty' });
+    const message = receiveMessage(seenIds, ownerHash);
+    if (message) {
+      return { kind: 'person', ...message, reportToken: getReportToken(message.id) };
+    }
+
+    const remaining = historicalSignals.filter((signal) => !seen.includes(signal.id));
+    if (remaining.length === 0) {
+      return null;
+    }
+    return { kind: 'historical', ...remaining[crypto.randomInt(remaining.length)] };
+  }
+
+  app.post('/api/message', rateLimiterWrite, rateLimiterWriteDaily, (req, res) => {
+    const { content, exclude } = req.body || {};
+
+    if (typeof content !== 'string') {
+      return res.status(400).json({ code: 'empty', error: 'Message content is required' });
+    }
+
+    const trimmedContent = cleanText(content);
+    if (!VISIBLE_CHARACTER.test(trimmedContent)) {
+      return res.status(400).json({ code: 'empty', error: 'Message cannot be empty' });
     }
 
     if (trimmedContent.length > MESSAGE_MAX_LENGTH) {
-      return res.status(400).json({ error: `Message cannot exceed ${MESSAGE_MAX_LENGTH} characters` });
+      return res.status(400).json({
+        code: 'long',
+        error: `Message cannot exceed ${MESSAGE_MAX_LENGTH} characters`
+      });
     }
 
-    if (URL_PATTERN.test(trimmedContent)) {
-      return res.status(400).json({ error: 'Links are not allowed in signals' });
+    if (containsLink(trimmedContent)) {
+      return res.status(400).json({ code: 'link', error: 'Links are not allowed in signals' });
     }
 
     try {
-      const result = stmts.insertMessage.run(trimmedContent, null);
-      const messageId = result.lastInsertRowid;
-      const accessToken = createAccessToken(appSecret);
+      const ownerHash = getOwnerHash(req);
+      const messageId = addMessage(trimmedContent, ownerHash);
 
-      res.setHeader('Set-Cookie', serializeCookie(ACCESS_COOKIE_NAME, accessToken, {
-        httpOnly: true,
-        maxAge: ACCESS_TOKEN_MAX_AGE_MS / 1000,
-        path: '/',
-        sameSite: 'Strict',
-        secure: secureCookies
-      }));
-
-      res.status(201).json({
+      return res.status(201).json({
         success: true,
-        id: messageId
+        id: messageId,
+        created_at: stmts.getCreatedAt.get(messageId).created_at,
+        received: pickSignal(exclude, ownerHash, messageId)
       });
 
-      const ip = getClientIp(req);
-      getCountryFromIP(ip).then((country) => {
-        if (country) {
-          try {
-            stmts.updateCountry.run(country, messageId);
-          } catch {
-            // Country enrichment is optional and should never break writes.
-          }
-        }
-      }).catch(() => {});
     } catch (error) {
       console.error('Error saving message:', error);
       return res.status(500).json({ error: 'Error sending message' });
     }
   });
 
-  app.post('/api/message/random', rateLimiterRead, requireReceiveAccess, (req, res) => {
-    const { exclude = [] } = req.body || {};
-    const excludeIds = Array.isArray(exclude)
-      ? exclude.filter((id) => Number.isInteger(id) && id > 0).slice(0, 100)
-      : [];
+  app.post('/api/signals', rateLimiterRead, (req, res) => {
+    const ownerHash = getOwnerHash(req);
+    if (!ownerHash) {
+      return res.status(400).json({ error: 'A valid key is required' });
+    }
 
     try {
-      const message = excludeIds.length > 0
-        ? stmts.getRandomMessageExcluding.get(JSON.stringify(excludeIds))
-        : stmts.getRandomMessage.get();
-
-      if (!message) {
-        const { total } = stmts.countMessages.get();
-        if (total === 0) {
-          return res.status(404).json({ error: 'No signals detected yet. Be the first to transmit.' });
-        }
-        return res.status(404).json({ error: 'You have seen all signals. Come back later for new transmissions.' });
-      }
-
-      return res.json({
-        id: message.id,
-        content: message.content,
-        country: message.country,
-        created_at: message.created_at
-      });
+      return res.json({ signals: stmts.ownMessages.all(ownerHash) });
     } catch (error) {
-      console.error('Error fetching random message:', error);
-      return res.status(500).json({ error: 'Error receiving signal' });
+      console.error('Error fetching own signals:', error);
+      return res.status(500).json({ error: 'Error fetching signals' });
     }
   });
 
-  app.post('/api/report', rateLimiterRead, (req, res) => {
-    const { messageId, reason } = req.body || {};
+  app.post('/api/report', rateLimiterReport, rateLimiterReportDaily, (req, res) => {
+    const { messageId, reason, reportToken } = req.body || {};
 
     if (!Number.isInteger(messageId) || messageId <= 0) {
       return res.status(400).json({ error: 'Valid message ID is required' });
     }
 
-    const trimmedReason = typeof reason === 'string' ? reason.trim() : null;
+    // Only someone who actually received a signal can take it down.
+    if (typeof reportToken !== 'string' || !safeEqual(reportToken, getReportToken(messageId))) {
+      return res.status(403).json({ error: 'Only a signal you received can be reported' });
+    }
+
+    const trimmedReason = typeof reason === 'string' ? cleanText(reason) : null;
     if (trimmedReason && trimmedReason.length > 500) {
       return res.status(400).json({ error: 'Report reason cannot exceed 500 characters' });
     }
 
     try {
-      const reporterHash = signValue(appSecret, `reporter:${getClientIp(req)}`);
-      const result = autoModerate(messageId, trimmedReason || null, reporterHash);
+      const reporterHash = signValue(appSecret, `reporter:${getClientNetwork(req)}`);
+      const result = reportMessage(messageId, trimmedReason || null, reporterHash);
 
       if (result.notFound) {
         return res.status(404).json({ error: 'Message not found' });
@@ -597,15 +732,73 @@ function buildApp(options) {
         });
       }
 
-      return res.status(201).json({
-        success: true,
-        message: 'Report submitted. Thank you for helping keep the void safe.'
-      });
+      notifyReport(messageId, result.hidden);
+      return res.status(201).json({ success: true });
     } catch (error) {
       console.error('Error saving report:', error);
       return res.status(500).json({ error: 'Error submitting report' });
     }
   });
+
+  const admin = express.Router();
+
+  admin.use((req, res, next) => (
+    adminEnabled ? next() : res.status(404).json({ error: 'Not found' })
+  ));
+
+  admin.post('/session', rateLimiterLogin, (req, res) => {
+    const { token } = req.body || {};
+    if (typeof token !== 'string' || !safeEqual(token, adminToken)) {
+      return res.status(401).json({ error: 'Wrong token' });
+    }
+
+    res.setHeader('Set-Cookie', serializeCookie(ADMIN_COOKIE_NAME, createSessionToken(adminSecret), {
+      httpOnly: true,
+      maxAge: ADMIN_SESSION_MAX_AGE_MS / 1000,
+      path: '/api/admin',
+      sameSite: 'Strict',
+      secure: secureCookies
+    }));
+    return res.status(201).json({ success: true });
+  });
+
+  admin.use((req, res, next) => {
+    const token = parseCookies(req.headers.cookie)[ADMIN_COOKIE_NAME];
+    if (!verifySessionToken(adminSecret, token, ADMIN_SESSION_MAX_AGE_MS, sessionsClosedAt)) {
+      return res.status(401).json({ error: 'Sign in first' });
+    }
+    return next();
+  });
+
+  admin.delete('/session', (req, res) => {
+    sessionsClosedAt = Date.now() + 1;
+    res.setHeader('Set-Cookie', serializeCookie(ADMIN_COOKIE_NAME, '', {
+      httpOnly: true,
+      maxAge: 0,
+      path: '/api/admin',
+      sameSite: 'Strict',
+      secure: secureCookies
+    }));
+    return res.json({ success: true });
+  });
+
+  admin.get('/signals', (req, res) => {
+    res.json({ signals: stmts.reviewQueue.all(), total: countVisible() });
+  });
+
+  admin.post('/signals/:id', (req, res) => {
+    const id = Number(req.params.id);
+    const { action } = req.body || {};
+    if (!Number.isInteger(id) || id <= 0 || !['restore', 'delete'].includes(action)) {
+      return res.status(400).json({ error: 'Expected a signal and "restore" or "delete"' });
+    }
+    if (!reviewMessage(id, action)) {
+      return res.status(404).json({ error: 'Message not found' });
+    }
+    return res.json({ success: true });
+  });
+
+  app.use('/api/admin', admin);
 
   app.get('/api/version', (req, res) => {
     res.json({ version: pkg.version });
@@ -613,8 +806,7 @@ function buildApp(options) {
 
   app.get('/api/stats', (req, res) => {
     try {
-      const result = stmts.countMessages.get();
-      return res.json({ total: result.total });
+      return res.json({ total: countVisible() });
     } catch (error) {
       console.error('Error fetching stats:', error);
       return res.status(500).json({ error: 'Error fetching statistics' });
@@ -644,17 +836,28 @@ function buildApp(options) {
   });
 
   app.use((err, req, res, next) => {
-    console.error('Unhandled error:', err);
-    res.status(500).json({ error: 'Internal server error' });
+    if (res.headersSent) {
+      return next(err);
+    }
+    // A malformed request is the caller's mistake. Its error object carries the
+    // raw body, so it is never logged: that would put a visitor's words in there.
+    if (err.status >= 400 && err.status < 500) {
+      return res.status(err.status).json({ error: 'Invalid request' });
+    }
+    console.error('Unhandled error:', err.stack || err.name);
+    return res.status(500).json({ error: 'Internal server error' });
   });
 
   function destroy() {
     rateLimiterWrite.destroy();
     rateLimiterRead.destroy();
+    rateLimiterReport.destroy();
+    rateLimiterLogin.destroy();
+    rateLimiterWriteDaily.destroy();
+    rateLimiterReportDaily.destroy();
   }
 
   return {
-    ACCESS_COOKIE_NAME,
     app,
     destroy,
     stmts
@@ -667,11 +870,9 @@ function createApp(input = {}, maybeOptions = {}) {
   const port = options.port ?? process.env.PORT ?? DEFAULT_PORT;
   const trustProxy = options.trustProxy ?? parseTrustProxy(process.env.TRUST_PROXY);
   const trustRealIp = options.trustRealIp ?? Boolean(process.env.RAILWAY_ENVIRONMENT_NAME);
-  const countryLookupEnabled = options.countryLookupEnabled
-    ?? process.env.COUNTRY_LOOKUP_ENABLED === 'true';
-  const countryLookupUrlTemplate = options.countryLookupUrlTemplate
-    || process.env.COUNTRY_LOOKUP_URL_TEMPLATE
-    || '';
+  const adminToken = options.adminToken ?? process.env.ADMIN_TOKEN ?? '';
+  const publicUrl = options.publicUrl ?? process.env.PUBLIC_URL ?? '';
+  const reportWebhookUrl = options.reportWebhookUrl ?? process.env.REPORT_WEBHOOK_URL ?? '';
   const secureCookies = options.secureCookies ?? process.env.NODE_ENV === 'production';
 
   let db = dbProvidedDirectly ? input : options.db;
@@ -687,7 +888,7 @@ function createApp(input = {}, maybeOptions = {}) {
     ownsDb = true;
 
     if (!appSecret) {
-      appSecret = loadOrCreateSecret(path.join(dataDir, ACCESS_SECRET_FILE));
+      appSecret = loadOrCreateSecret(path.join(dataDir, APP_SECRET_FILE));
     }
   }
 
@@ -696,11 +897,13 @@ function createApp(input = {}, maybeOptions = {}) {
   }
 
   const built = buildApp({
+    adminToken,
     appSecret,
-    countryLookupEnabled,
-    countryLookupUrlTemplate,
     db,
     fetchImpl: options.fetchImpl,
+    historicalSignals: options.historicalSignals ?? HISTORICAL_SIGNALS,
+    publicUrl,
+    reportWebhookUrl,
     secureCookies,
     trustProxy,
     trustRealIp
@@ -714,8 +917,12 @@ function createApp(input = {}, maybeOptions = {}) {
     }
 
     server = await new Promise((resolve, reject) => {
-      const instance = built.app.listen(listenPort, () => resolve(instance));
-      instance.once('error', reject);
+      const instance = built.app.listen(listenPort, (error) => (
+        error ? reject(error) : resolve(instance)
+      ));
+      // Every request fits in 10 kB: a slow one is a stuck or hostile client.
+      instance.headersTimeout = 10 * 1000;
+      instance.requestTimeout = 15 * 1000;
     });
 
     return server;
@@ -739,7 +946,6 @@ function createApp(input = {}, maybeOptions = {}) {
   }
 
   return {
-    ACCESS_COOKIE_NAME,
     app: built.app,
     close,
     db,
@@ -750,6 +956,8 @@ function createApp(input = {}, maybeOptions = {}) {
 }
 
 async function main() {
+  // The database and the secret are readable by this process only.
+  process.umask(0o077);
   const instance = createApp();
   const server = await instance.start();
   const address = server.address();
@@ -782,7 +990,7 @@ if (require.main === module) {
 }
 
 module.exports = {
-  ACCESS_COOKIE_NAME,
+  ADMIN_COOKIE_NAME,
   createApp,
   parseTrustProxy
 };
