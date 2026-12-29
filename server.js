@@ -2,6 +2,7 @@ const crypto = require('crypto');
 const express = require('express');
 const helmet = require('helmet');
 const compression = require('compression');
+const net = require('net');
 const Database = require('better-sqlite3');
 const path = require('path');
 const fs = require('fs');
@@ -255,6 +256,15 @@ function isPrivateOrReservedIp(ip) {
 }
 
 function getClientIp(req) {
+  // Railway appends its own relay to X-Forwarded-For, so req.ip is an address
+  // shared by many visitors there. X-Real-IP is the header it documents for them.
+  if (req.app.get('trust real ip')) {
+    const realIp = normalizeIp(req.get('X-Real-IP'));
+    if (net.isIP(realIp)) {
+      return realIp;
+    }
+  }
+
   return normalizeIp(req.ip || req.socket?.remoteAddress || '');
 }
 
@@ -404,7 +414,8 @@ function buildApp(options) {
     db,
     fetchImpl,
     secureCookies,
-    trustProxy
+    trustProxy,
+    trustRealIp
   } = options;
 
   const { autoModerate, stmts } = initDb(db);
@@ -418,6 +429,7 @@ function buildApp(options) {
 
   const app = express();
   app.set('trust proxy', trustProxy);
+  app.set('trust real ip', trustRealIp);
 
   app.use(helmet({
     contentSecurityPolicy: {
@@ -654,6 +666,7 @@ function createApp(input = {}, maybeOptions = {}) {
   const options = dbProvidedDirectly ? maybeOptions : (input || {});
   const port = options.port ?? process.env.PORT ?? DEFAULT_PORT;
   const trustProxy = options.trustProxy ?? parseTrustProxy(process.env.TRUST_PROXY);
+  const trustRealIp = options.trustRealIp ?? Boolean(process.env.RAILWAY_ENVIRONMENT_NAME);
   const countryLookupEnabled = options.countryLookupEnabled
     ?? process.env.COUNTRY_LOOKUP_ENABLED === 'true';
   const countryLookupUrlTemplate = options.countryLookupUrlTemplate
@@ -689,7 +702,8 @@ function createApp(input = {}, maybeOptions = {}) {
     db,
     fetchImpl: options.fetchImpl,
     secureCookies,
-    trustProxy
+    trustProxy,
+    trustRealIp
   });
 
   let server = null;

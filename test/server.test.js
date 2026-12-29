@@ -439,6 +439,65 @@ describe('Rate limiting', () => {
     assert.equal(blocked.status, 429);
   });
 
+  describe('behind the Railway edge', () => {
+    const PROXIES = 'loopback, 100.64.0.0/10, 172.64.0.0/13';
+
+    // Railway appends its own relay to X-Forwarded-For and puts the visitor in X-Real-IP.
+    function send(visitor, relay) {
+      return ctx.request
+        .post('/api/message')
+        .set('X-Forwarded-For', `${visitor}, 172.70.1.2, ${relay}`)
+        .set('X-Real-IP', visitor)
+        .send({ content: 'Signal' });
+    }
+
+    beforeEach(async () => {
+      await teardown(ctx);
+      ctx = setup({ trustProxy: PROXIES, trustRealIp: true });
+    });
+
+    it('limits one visitor whichever relay carries the request', async () => {
+      for (let index = 0; index < 5; index += 1) {
+        const res = await send('203.0.113.9', `153.52.255.${index + 1}`);
+        assert.equal(res.status, 201);
+      }
+
+      const blocked = await send('203.0.113.9', '153.52.255.6');
+      assert.equal(blocked.status, 429);
+    });
+
+    it('does not block another visitor on the same relay', async () => {
+      for (let index = 0; index < 6; index += 1) {
+        await send('203.0.113.9', '153.52.255.1');
+      }
+
+      const other = await send('2001:db8::7', '153.52.255.1');
+      assert.equal(other.status, 201);
+    });
+
+    it('falls back to the connection when X-Real-IP is not an address', async () => {
+      for (let index = 0; index < 5; index += 1) {
+        await ctx.request.post('/api/message').set('X-Real-IP', `bogus-${index}`).send({ content: 'Signal' });
+      }
+
+      const blocked = await ctx.request.post('/api/message').set('X-Real-IP', 'bogus-9').send({ content: 'Signal' });
+      assert.equal(blocked.status, 429);
+    });
+  });
+
+  it('ignores X-Real-IP outside Railway', async () => {
+    for (let index = 0; index < 5; index += 1) {
+      await ctx.request.post('/api/message').set('X-Real-IP', `203.0.113.${index + 1}`).send({ content: 'Signal' });
+    }
+
+    const blocked = await ctx.request
+      .post('/api/message')
+      .set('X-Real-IP', '198.51.100.42')
+      .send({ content: 'Signal' });
+
+    assert.equal(blocked.status, 429);
+  });
+
   it('blocks after 30 read requests', async () => {
     const { cookie, response } = await createAccessCookie(ctx, 'Read limited signal');
 
