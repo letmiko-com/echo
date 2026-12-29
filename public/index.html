@@ -1,347 +1,160 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta name="theme-color" content="#1a1425">
-  <meta name="description" content="Anonymous messages through the void - Send and receive anonymous messages from strangers">
-  <title>ECHO - Anonymous messages through the void</title>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#000000">
+  <meta name="color-scheme" content="dark">
+  <title>Echo: send a message into space</title>
+  <meta name="description" content="Send an anonymous message into space. It travels at the speed of light. In return, you receive one from a stranger.">
+  <link rel="canonical" href="https://echo.letmiko.com/">
 
-  <!-- Open Graph -->
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://echo.letmiko.com/">
-  <meta property="og:title" content="ECHO - Anonymous messages through the void">
-  <meta property="og:description" content="Cast a signal into the cosmos. Discover messages from other wanderers. Anonymous. Timeless. Human.">
-  <meta property="og:image" content="https://echo.letmiko.com/icon-512.png">
+  <meta property="og:title" content="Echo: send a message into space">
+  <meta property="og:description" content="It travels at the speed of light. In return, you receive one from a stranger.">
+  <meta property="og:image" content="https://echo.letmiko.com/og.jpg?v=30">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="The limb of the Earth at sunset, seen from orbit, under the words: Send a message into space.">
+  <meta name="twitter:card" content="summary_large_image">
 
-  <!-- Twitter Card -->
-  <meta name="twitter:card" content="summary">
-  <meta name="twitter:title" content="ECHO - Anonymous messages through the void">
-  <meta name="twitter:description" content="Cast a signal into the cosmos. Discover messages from other wanderers. Anonymous. Timeless. Human.">
-  <meta name="twitter:image" content="https://echo.letmiko.com/icon-512.png">
-
-  <!-- PWA -->
-  <link rel="manifest" href="/manifest.json">
-  <link rel="icon" type="image/png" sizes="32x32" href="/favicon.png">
-  <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
-  <link rel="apple-touch-icon" href="/icon-180.png">
-
-  <!-- iOS PWA -->
+  <link rel="manifest" href="/manifest.json?v=30">
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon.png?v=30">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png?v=30">
+  <link rel="apple-touch-icon" href="/icon-180.png?v=30">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="Echo">
 
-  <!-- Styles (fonts are self-hosted in style.css) — keep ?v= in sync with APP_VERSION in sw.js -->
-  <link rel="stylesheet" href="/style.css?v=26">
+  <link rel="preload" as="image" type="image/webp" href="/img/earth.webp" imagesrcset="/img/earth-1200.webp 1200w, /img/earth.webp 2560w" imagesizes="max(100vw, 153svh)" fetchpriority="high">
+  <!-- Keep every ?v= equal to APP_VERSION in sw.js -->
+  <link rel="stylesheet" href="/style.css?v=30">
+  <script src="/i18n.js?v=30"></script>
 </head>
 <body>
-  <!-- Offline banner -->
-  <div class="offline-banner" id="offline-banner" role="status" aria-live="polite">
-    <span id="offline-text">Offline · the void is unreachable</span>
-  </div>
-
-  <!-- Starfield lives outside screens so it persists across transitions -->
-  <div class="starfield" id="starfield" aria-hidden="true"></div>
+  <header class="nav" id="nav">
+    <a class="brand" href="#">Echo</a>
+    <nav>
+      <a class="wide" href="#voyage" data-t="nav.voyage">The voyage</a>
+      <a href="#mine" data-t="nav.mine">My signals</a>
+      <button class="sound" id="sound" type="button" aria-pressed="true" data-t-label="nav.sound" aria-label="Sound">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/>
+          <path class="on" d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11"/>
+          <path class="off" d="M16 9.5l5 5M21 9.5l-5 5"/>
+        </svg>
+      </button>
+      <span class="lang">
+        <select id="lang" data-t-label="nav.lang" aria-label="Language"></select>
+        <svg viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5"/></svg>
+      </span>
+    </nav>
+  </header>
 
   <main>
-    <!-- Top bar -->
-    <header class="top-bar">
-      <div class="brandmark">
-        <span>Echo</span>
-        <span class="brandmark-sub" id="brandmark-sub">— transmitting</span>
-      </div>
-      <div class="bar-controls">
-        <div class="dropdown" id="lang-dropdown">
-          <button class="chip" id="lang-toggle" type="button" aria-haspopup="listbox" aria-expanded="false">
-            <span id="lang-current">EN</span>
-            <svg viewBox="0 0 12 12" aria-hidden="true" style="width:8px;height:8px;">
-              <path d="M2 4l4 4 4-4" stroke="currentColor" stroke-width="1.2" fill="none"></path>
-            </svg>
-          </button>
-          <div class="menu" id="lang-menu" role="listbox"></div>
-        </div>
-        <button class="chip icon" id="sound-toggle" title="Toggle sound" aria-label="Toggle sound">
-          <svg id="sound-icon-on" viewBox="0 0 16 16" aria-hidden="true">
-            <path d="M8 3L4 6H2v4h2l4 3V3z"/>
-            <path d="M11 6a2 2 0 010 4M13 4a5 5 0 010 8" stroke="currentColor" stroke-width="1" fill="none"/>
-          </svg>
-          <svg id="sound-icon-off" viewBox="0 0 16 16" aria-hidden="true" style="display:none;">
-            <path d="M8 3L4 6H2v4h2l4 3V3z"/>
-            <path d="M11 6l4 4M15 6l-4 4" stroke="currentColor" stroke-width="1" fill="none"/>
-          </svg>
-        </button>
-      </div>
-    </header>
-
-    <!-- Stage: all screens live here, only one is .active at a time -->
-    <div class="stage" id="stage">
-
-      <!-- 1. Home -->
-      <section class="screen active" id="screen-home" data-screen="home">
-        <div class="meta-line">
-          <span class="sep"></span>
-          <span data-i18n="home.meta">Signal active</span>
-          <span class="sep"></span>
-        </div>
-        <div class="signal-orb-wrap" data-orb>
-          <div class="orb-ring r4"></div>
-          <div class="orb-ring r3"></div>
-          <div class="orb-ring r2"></div>
-          <div class="orb-ring"></div>
-          <div class="orb-core-orbit"><div class="orb-core"></div></div>
-          <div class="pulse auto-pulse"></div>
-          <div class="pulse auto-pulse d2"></div>
-          <div class="pulse auto-pulse d3"></div>
-        </div>
-        <div class="wordmark">
-          <h1>Echo</h1>
-          <p class="tagline" data-i18n="home.tagline">Cast a signal into the cosmos. Discover messages from other wanderers. Anonymous. Timeless. Human.</p>
-        </div>
-        <div class="actions">
-          <button class="btn-primary" id="btn-home-send" data-i18n="home.send">Send a signal</button>
-          <button class="btn-link" id="btn-home-listen" data-i18n="home.listen">— listen to the void —</button>
-        </div>
-        <div class="meta-line" style="margin-top:0.5rem;">
-          <button class="btn-link" id="btn-home-stats" style="padding:0;"><span id="home-stats-count">0</span> <span data-i18n="home.statsSuffix">signals released</span></button>
-        </div>
-      </section>
-
-      <!-- 2. Send — Compose -->
-      <section class="screen" id="screen-send" data-screen="send">
-        <div class="meta-line">
-          <span class="sep"></span>
-          <span data-i18n="send.meta">Compose your signal</span>
-          <span class="sep"></span>
-        </div>
-        <form class="composer" id="send-form">
-          <div class="composer-frame">
-            <label for="message-input" class="sr">Your signal</label>
-            <textarea id="message-input" maxlength="140" rows="4" data-i18n-placeholder="send.placeholder" placeholder="What do you want to transmit to the universe?"></textarea>
-          </div>
-          <div class="composer-meta">
-            <span data-i18n="send.rule">140 char · no urls</span>
-            <div class="char-bar" id="char-bar"><span></span></div>
-            <span><span id="char-count">0</span> / 140</span>
+    <section class="hero" id="home">
+      <img class="photo earth" src="/img/earth.webp" srcset="/img/earth-1200.webp 1200w, /img/earth.webp 2560w" sizes="max(100vw, 153svh)" alt="" fetchpriority="high">
+      <div class="copy">
+        <h1 data-t="home.title">Send a message into space.</h1>
+        <p class="lead" data-t="home.lead">It travels at the speed of light. In return, you receive one from a stranger.</p>
+        <form id="form" novalidate>
+          <label class="sr" for="message" data-t="home.label">Your message</label>
+          <textarea id="message" rows="1" maxlength="140" autocomplete="off" placeholder="Your message" data-t-placeholder="home.label" aria-describedby="count error"></textarea>
+          <button class="cta" id="send" type="submit" data-t="home.send">Send</button>
+          <div class="under">
+            <p id="count" class="count"></p>
+            <p id="error" class="error" role="alert"></p>
           </div>
         </form>
-        <div class="actions">
-          <button class="btn-primary" id="btn-send-submit" disabled data-i18n="send.submit">Transmit</button>
-          <button class="btn-link" data-nav="home" data-i18n="back">— back —</button>
-        </div>
-      </section>
+      </div>
+      <p class="credit"><a href="https://images.nasa.gov/details/iss027e012224" rel="noopener">ISS, 2011. NASA</a></p>
+    </section>
 
-      <!-- 3. Send — Transmitting / Sent -->
-      <section class="screen" id="screen-transmit" data-screen="transmit">
-        <div class="meta-line">
-          <span class="sep"></span>
-          <span id="transmit-meta" data-i18n="send.transmitting">Transmitting</span>
-          <span class="sep"></span>
-        </div>
-        <div class="signal-orb-wrap" data-orb data-orb-burst>
-          <div class="orb-ring r4"></div>
-          <div class="orb-ring r3"></div>
-          <div class="orb-ring r2"></div>
-          <div class="orb-ring"></div>
-          <div class="orb-core-orbit"><div class="orb-core"></div></div>
-          <div class="pulse auto-pulse"></div>
-          <div class="pulse auto-pulse d2"></div>
-          <div class="pulse auto-pulse d3"></div>
-        </div>
-        <p class="tagline" id="transmit-tagline" data-i18n="send.releasing">Releasing your signal into the void…</p>
-      </section>
-
-      <!-- 4. Receive — Ready -->
-      <section class="screen" id="screen-receive-ready" data-screen="receive-ready">
-        <div class="meta-line">
-          <span class="sep"></span>
-          <span data-i18n="receive.ready.meta">Tune in</span>
-          <span class="sep"></span>
-        </div>
-        <div class="signal-orb-wrap" data-orb>
-          <div class="orb-ring r4"></div>
-          <div class="orb-ring r3"></div>
-          <div class="orb-ring r2"></div>
-          <div class="orb-ring"></div>
-          <div class="orb-core-orbit"><div class="orb-core cool"></div></div>
-          <div class="pulse auto-pulse cool"></div>
-          <div class="pulse auto-pulse d2 cool"></div>
-          <div class="pulse auto-pulse d3 cool"></div>
-        </div>
-        <div class="wordmark">
-          <h1 class="small" data-i18n="receive.ready.heading">Listen</h1>
-          <p class="tagline" data-i18n="receive.ready.tagline">Open yourself to a single signal from a stranger. It may arrive warm, strange, or beautiful.</p>
-        </div>
-        <div class="actions">
-          <button class="btn-primary cool" id="btn-receive-start" data-i18n="receive.ready.cta">Receive a signal</button>
-          <button class="btn-link" data-nav="home" data-i18n="back">— back —</button>
-        </div>
-      </section>
-
-      <!-- 5. Receive — Listening -->
-      <section class="screen" id="screen-receive-listening" data-screen="receive-listening">
-        <div class="meta-line">
-          <span class="sep"></span>
-          <span data-i18n="receive.listening.meta">Scanning the void</span>
-          <span class="sep"></span>
-        </div>
-        <div class="signal-orb-wrap" data-orb>
-          <div class="orb-ring r4"></div>
-          <div class="orb-ring r3"></div>
-          <div class="orb-ring r2"></div>
-          <div class="orb-ring"></div>
-          <div class="orb-core-orbit"><div class="orb-core cool"></div></div>
-        </div>
-        <div class="waveform" aria-hidden="true">
-          <span style="animation-delay:0s"></span>
-          <span style="animation-delay:0.08s"></span>
-          <span style="animation-delay:0.16s"></span>
-          <span style="animation-delay:0.24s"></span>
-          <span style="animation-delay:0.32s"></span>
-          <span style="animation-delay:0.4s"></span>
-          <span style="animation-delay:0.48s"></span>
-          <span style="animation-delay:0.56s"></span>
-          <span style="animation-delay:0.64s"></span>
-        </div>
-        <p class="listen-hint" data-i18n="receive.listening.hint">One voice · drawing near</p>
-      </section>
-
-      <!-- 6. Receive — Message (Letter) -->
-      <section class="screen" id="screen-receive-message" data-screen="receive-message">
-        <div class="meta-line">
-          <span class="sep"></span>
-          <span data-i18n="receive.msg.meta">Signal captured</span>
-          <span class="sep"></span>
-        </div>
-        <div class="letter" id="letter">
-          <div class="letter-header">
-            <span class="tag" id="letter-transmission">Transmission 0000</span>
-            <span id="letter-meta">—</span>
+    <section class="hero got" id="signal" hidden>
+      <img class="photo deep" src="/img/deep.webp" srcset="/img/deep-1200.webp 1200w, /img/deep.webp 2000w" sizes="100vw" alt="" loading="lazy">
+      <div class="copy">
+        <blockquote id="text" tabindex="-1" dir="auto"></blockquote>
+        <p class="gloss" id="gloss" hidden></p>
+        <p class="byline" id="byline" hidden></p>
+        <p class="lead"><span id="where"></span> <a id="source" rel="noopener" hidden data-t="got.source">Source</a></p>
+        <button class="cta" id="again" type="button" data-t="got.again">Send another signal</button>
+        <p class="follow"><a href="#mine" data-t="got.follow">Follow your signal</a></p>
+        <div class="report" id="report">
+          <button class="quiet" id="report-ask" type="button" data-t="got.report">Report this message</button>
+          <div id="report-confirm" hidden>
+            <p data-t="got.ask">This message will be sent for review.</p>
+            <button class="quiet" id="report-yes" type="button" data-t="got.yes">Report</button>
+            <button class="quiet" id="report-no" type="button" data-t="got.no">Cancel</button>
           </div>
-          <p class="letter-body" id="letter-body"></p>
-          <div class="letter-footer">
-            <button class="btn-report" id="btn-report" data-i18n="receive.msg.report">· report</button>
-            <span data-i18n="receive.msg.end">end of signal</span>
-          </div>
+          <p id="report-status" role="status"></p>
         </div>
-        <div class="actions">
-          <button class="btn-primary cool" id="btn-receive-again" data-i18n="receive.msg.again">Receive another</button>
-          <button class="btn-link" data-nav="send" data-i18n="receive.msg.sendOne">— send a signal —</button>
-          <button class="btn-link" data-nav="home" data-i18n="back">— back —</button>
-        </div>
-      </section>
+      </div>
+    </section>
 
-      <!-- 7. Receive — Empty -->
-      <section class="screen" id="screen-receive-empty" data-screen="receive-empty">
-        <div class="meta-line">
-          <span class="sep"></span>
-          <span data-i18n="receive.empty.meta">No signal</span>
-          <span class="sep"></span>
-        </div>
-        <div class="signal-orb-wrap" data-orb>
-          <div class="orb-ring r4"></div>
-          <div class="orb-ring r3"></div>
-          <div class="orb-ring r2"></div>
-          <div class="orb-ring"></div>
-          <div class="orb-core-orbit"><div class="orb-core cool"></div></div>
-          <div class="pulse auto-pulse cool"></div>
-          <div class="pulse auto-pulse d2 cool"></div>
-          <div class="pulse auto-pulse d3 cool"></div>
-        </div>
-        <div class="wordmark">
-          <h1 class="small" data-i18n="receive.empty.heading">Silence</h1>
-          <p class="tagline" id="empty-tagline" data-i18n="receive.empty.tagline">You've heard every voice we could find. Send your own — maybe someone is waiting on the other side.</p>
-        </div>
-        <div class="actions">
-          <button class="btn-primary" data-nav="send" data-i18n="home.send">Send a signal</button>
-          <button class="btn-link" id="btn-empty-retry" data-i18n="receive.empty.retry">— try again —</button>
-          <button class="btn-link" data-nav="home" data-i18n="back">— back —</button>
-        </div>
-      </section>
+    <section class="mine" id="mine" hidden>
+      <h1 data-t="mine.title" tabindex="-1" id="mine-title">My signals</h1>
+      <p class="lead" id="mine-note"></p>
+      <ol id="signals"></ol>
+      <a class="cta" id="mine-cta" href="#" data-t="legCta">Send a message</a>
+    </section>
 
-      <!-- 8. Rate Limit -->
-      <section class="screen" id="screen-ratelimit" data-screen="ratelimit">
-        <div class="meta-line">
-          <span class="sep"></span>
-          <span data-i18n="ratelimit.meta">Cooldown · too many signals</span>
-          <span class="sep"></span>
-        </div>
-        <div class="timer-dial">
-          <svg viewBox="0 0 84 84" aria-hidden="true">
-            <circle class="track" cx="42" cy="42" r="38"></circle>
-            <circle class="fill" id="timer-fill" cx="42" cy="42" r="38"></circle>
-          </svg>
-          <div class="count" id="timer-count">02:00</div>
-        </div>
-        <div class="wordmark">
-          <h1 class="small" data-i18n="ratelimit.heading">Pause</h1>
-          <p class="tagline" data-i18n="ratelimit.tagline">The void asks for a breath. Your signals are loud — give the silence a little room before sending again.</p>
-        </div>
-        <div class="actions">
-          <button class="btn-primary" id="btn-ratelimit-resume" disabled data-i18n="ratelimit.waiting">Waiting…</button>
-          <button class="btn-link" data-nav="home" data-i18n="ratelimit.backHome">— back to home —</button>
-        </div>
+    <div id="voyage">
+      <section class="leg">
+        <img class="photo moon" src="/img/moon.webp" srcset="/img/moon-1200.webp 1200w, /img/moon.webp 2560w" sizes="max(100vw, 160svh)" alt="The Earth setting behind the grey, cratered horizon of the Moon." data-t-alt="legs.0.2" loading="lazy">
+        <div class="copy"><h2 data-t="legs.0.0">1.3 seconds</h2><p class="lead" data-t="legs.0.1">Your signal passes the Moon.</p></div>
+        <p class="credit"><a href="https://images.nasa.gov/details/art002e021278" rel="noopener">Orion, Artemis II, 2026. NASA</a></p>
       </section>
-
-      <!-- 9. Stats -->
-      <section class="screen" id="screen-stats" data-screen="stats" style="gap:2rem;">
-        <div class="meta-line">
-          <span class="sep"></span>
-          <span data-i18n="stats.meta">The void · in numbers</span>
-          <span class="sep"></span>
-        </div>
-        <div class="wordmark">
-          <h1 class="small" data-i18n="stats.heading">Echoes</h1>
-        </div>
-        <div class="stats-grid">
-          <div class="stat-cell">
-            <span class="stat-label" data-i18n="stats.total">Total signals</span>
-            <span class="stat-value" id="stat-total">0</span>
-            <span class="stat-sub" data-i18n="stats.totalSub">across the void</span>
-          </div>
-          <div class="stat-cell">
-            <span class="stat-label" data-i18n="stats.you">You sent</span>
-            <span class="stat-value" id="stat-sent">0</span>
-            <span class="stat-sub cool"><span id="stat-received">0</span> <span data-i18n="stats.received">received</span></span>
-          </div>
-        </div>
-        <div class="actions">
-          <button class="btn-link" data-nav="home" data-i18n="back">— back —</button>
-        </div>
+      <section class="leg">
+        <img class="photo jupiter" src="/img/jupiter.webp" srcset="/img/jupiter-1200.webp 1200w, /img/jupiter.webp 2000w" sizes="86svh" alt="Jupiter and its Great Red Spot." data-t-alt="legs.1.2" loading="lazy">
+        <div class="copy"><h2 data-t="legs.1.0">43 minutes</h2><p class="lead" data-t="legs.1.1">The orbit of Jupiter, on average.</p></div>
+        <p class="credit"><a href="https://images.nasa.gov/details/PIA22946" rel="noopener">Juno, 2019. NASA/JPL-Caltech/SwRI/MSSS, Kevin M. Gill</a>, <a href="https://creativecommons.org/licenses/by/" rel="license noopener">CC BY</a></p>
       </section>
-
+      <section class="leg">
+        <img class="photo saturn" src="/img/saturn.webp" srcset="/img/saturn-1200.webp 1200w, /img/saturn.webp 2880w" sizes="max(100vw, 206svh)" alt="Saturn against the light, its rings glowing." data-t-alt="legs.2.2" loading="lazy">
+        <div class="copy"><h2 data-t="legs.2.0">1 h 20</h2><p class="lead" data-t="legs.2.1">Saturn, lit from behind.</p></div>
+        <p class="credit"><a href="https://images.nasa.gov/details/PIA17172" rel="noopener">Cassini, 2013. NASA/JPL-Caltech/SSI</a></p>
+      </section>
+      <section class="leg">
+        <img class="photo neptune" src="/img/neptune.webp" srcset="/img/neptune-1200.webp 1200w, /img/neptune.webp 1600w" sizes="86svh" alt="The blue disc of Neptune." data-t-alt="legs.3.2" loading="lazy">
+        <div class="copy"><h2 data-t="legs.3.0">4 hours</h2><p class="lead" data-t="legs.3.1">Neptune, the last planet.</p></div>
+        <p class="credit"><a href="https://images.nasa.gov/details/PIA01492" rel="noopener">Voyager 2, 1989. NASA/JPL</a></p>
+      </section>
+      <section class="leg">
+        <img class="photo dot" src="/img/dot.webp" srcset="/img/dot-1200.webp 1200w, /img/dot.webp 2560w" sizes="max(100vw, 158svh)" alt="The Earth, a pale dot in a ray of light." data-t-alt="legs.4.2" loading="lazy">
+        <div class="copy"><h2 data-t="legs.4.0">5 h 30</h2><p class="lead" data-t="legs.4.1">The Earth is no more than a dot.</p></div>
+        <p class="credit"><a href="https://images.nasa.gov/details/PIA23645" rel="noopener">Voyager 1, 1990. NASA/JPL-Caltech</a></p>
+      </section>
+      <section class="leg last">
+        <img class="photo deep" src="/img/deep.webp" srcset="/img/deep-1200.webp 1200w, /img/deep.webp 2000w" sizes="max(100vw, 115svh)" alt="Thousands of galaxies." data-t-alt="legs.5.2" loading="lazy">
+        <div class="copy">
+          <h2 data-t="legs.5.0">A little over a day</h2><p class="lead" data-t="legs.5.1">Your words are farther away than anything humanity has built.</p>
+          <a class="cta" href="#" data-t="legCta">Send a message</a>
+        </div>
+        <p class="credit"><a href="https://images.nasa.gov/details/GSFC_20171208_Archive_e001651" rel="noopener">Hubble, 2012. NASA, ESA, G. Illingworth, D. Magee, P. Oesch, R. Bouwens, HUDF09</a></p>
+      </section>
     </div>
-
-    <!-- Footer -->
-    <footer>
-      <span class="foot-quote" id="footer-quote" data-i18n="footer.quote">"Somewhere, someone is listening"</span>
-      <span class="foot-version" id="app-version">v …</span>
-    </footer>
   </main>
 
-  <!-- Toast -->
-  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <footer>
+    <p class="truth" data-t="foot.truth">Distances are computed at the speed of light. No antenna transmits these messages.</p>
+    <p id="total" hidden></p>
+    <p data-t="foot.privacy">No account, no cookie, no tracker.</p>
+    <p><a href="https://github.com/letmiko-com/echo" rel="noopener" data-t="foot.code">Source code</a> <a href="https://letmiko.com/">Letmiko</a></p>
+  </footer>
 
-  <!-- Install pill -->
-  <div class="install-pill" id="install-pill">
-    <span id="install-label" data-i18n="install.label">Install Echo · stay connected to the void</span>
-    <button id="install-action" type="button" data-i18n="install.action">Install</button>
-    <button id="install-dismiss" type="button" class="close" aria-label="Dismiss">×</button>
+  <div class="trip" id="trip" hidden aria-hidden="true">
+    <img src="/img/earth.webp" alt="" loading="lazy">
+    <img src="/img/moon.webp" alt="" loading="lazy">
+    <img class="whole" src="/img/jupiter.webp" alt="" loading="lazy">
+    <img src="/img/saturn.webp" alt="" loading="lazy">
+    <img class="whole" src="/img/neptune.webp" alt="" loading="lazy">
+    <img src="/img/dot.webp" alt="" loading="lazy">
+    <img src="/img/deep.webp" alt="" loading="lazy">
+    <p class="fly" id="fly" dir="auto"></p>
+    <p class="clock" id="clock"></p>
   </div>
+  <button class="skip quiet" id="skip" type="button" hidden data-t="skip">Skip</button>
 
-  <!-- Report modal -->
-  <div class="modal-backdrop" id="report-modal" role="dialog" aria-modal="true" aria-labelledby="report-title">
-    <div class="modal">
-      <div class="modal-eyebrow" data-i18n="report.eyebrow">· Report signal</div>
-      <h3 class="modal-title" id="report-title" data-i18n="report.title">Report this transmission?</h3>
-      <p class="modal-body" data-i18n="report.body">Three reports cause a signal to vanish from the void. Use this only for content that feels harmful or unsafe — not for messages you simply don't like.</p>
-      <div class="modal-actions">
-        <button class="btn-ghost" id="btn-report-cancel" data-i18n="report.cancel">Keep listening</button>
-        <button class="btn-primary warn" id="btn-report-confirm" data-i18n="report.confirm">Report</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- Application JavaScript — keep ?v= in sync with APP_VERSION in sw.js -->
-  <script src="/app.js?v=26"></script>
+  <script src="/app.js?v=30"></script>
 </body>
 </html>
