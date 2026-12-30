@@ -1,8 +1,7 @@
 # Echo - anonymous messages that travel through space
 services:
   echo:
-    image: ghcr.io/letmiko-com/echo:latest
-    # build: .  # Uncomment to build locally instead
+    build: .
     ports:
       - "3000:3000"
     volumes:
