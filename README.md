@@ -51,9 +51,9 @@
   </tr>
 </table>
 
-When there is nobody new to hear from, Echo plays a real transmission from the history of spaceflight instead, such as Yuri Gagarin's "Поехали!" in 1961. It is labelled as such, dated, linked to its source, and never counted with the visitors' messages.
+When there is nobody new to hear from, Echo shows a real transmission from the history of spaceflight instead, such as Yuri Gagarin's "Поехали!" in 1961. It is labelled as such, dated, linked to its source, and never counted with the visitors' messages.
 
-### The distance is real arithmetic
+### How the distance is computed
 
 No antenna transmits anything. A distance is the age of the message multiplied by the speed of light, 299,792.458 km/s:
 
@@ -162,9 +162,9 @@ stateDiagram-v2
     direction LR
     [*] --> Visible: sent
     Visible --> Hidden: first report
-    Hidden --> Restored: restored by the owner
-    Hidden --> [*]: deleted by the owner
-    Restored --> [*]: deleted by the owner
+    Hidden --> Restored: restored
+    Hidden --> [*]: deleted
+    Restored --> [*]: deleted
 ```
 
 - Only someone who received a message can report it, and only once.
@@ -185,7 +185,7 @@ Everything the site does goes through this API. Answers are JSON.
 | `GET` | `/api/version` | Running version | |
 | `GET` | `/health` | Health check, 503 when the database does not answer | |
 
-Limits apply per network. Beyond one, the answer is `429` with a `Retry-After` header. The API is meant for the site itself: other websites cannot write to it from a browser.
+Limits apply per network. Past a limit, the answer is `429` with a `Retry-After` header. The API is meant for the site itself: other websites cannot write to it from a browser.
 
 ### Send and receive
 
