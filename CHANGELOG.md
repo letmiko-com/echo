@@ -5,6 +5,13 @@ All notable changes to Echo will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.0.1] - 2026-12-30
+
+### Changed
+- New logo: a world leaving, followed by its own echoes. It replaces the site and app icons and the GitHub preview image
+- README rewritten, with screenshots, the data kept by the server, backups and a full API reference
+- The Compose file builds the image from the source instead of pulling it
+
 ## [3.0.0] - 2026-12-30
 
 ### Added

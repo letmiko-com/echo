@@ -1,6 +1,6 @@
 {
   "name": "echo",
-  "version": "3.0.0",
+  "version": "3.0.1",
   "description": "Anonymous messages that really travel through space at the speed of light",
   "main": "server.js",
   "scripts": {
