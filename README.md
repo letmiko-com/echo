@@ -157,18 +157,8 @@ docker compose start
 
 A message disappears for everyone at its first report, until the owner restores or deletes it at `/admin`.
 
-```mermaid
-stateDiagram-v2
-    direction LR
-    [*] --> Visible: sent
-    Visible --> Hidden: first report
-    Hidden --> Restored: restored
-    Hidden --> [*]: deleted
-    Restored --> [*]: deleted
-```
-
 - Only someone who received a message can report it, and only once.
-- A restored message stays visible. A new report puts it back on the review page without hiding it.
+- A restored message stays visible. A new report puts it back on the review page, where it can still be deleted, without hiding it.
 - If 30 messages have been hidden within an hour, further reports still reach the review page but stop hiding anything, so that nobody can empty the sky.
 - The review page and the alerts are in French.
 
