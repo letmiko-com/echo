@@ -219,6 +219,12 @@ The navigation bar is transparent over a photograph. Once the page has scrolled 
 
 Two families: rectangles that fill the screen, and pills. Photographs run edge to edge with no radius, frame or border. Everything pressed as a filled control is fully rounded (999px). The message field has a fixed radius (32px, 28px on narrow screens), so it reads as a pill on one line and stays calm when it grows. Icons are inline stroked SVG, 1.6 wide with round ends, in the current text colour.
 
+### Logo
+A disc leaving toward the upper right, followed by two echoes of itself: each is the same disc, further back, cut by the one before it. The gaps are equal and the echoes get thinner, so it reads as a world, a departure and a sound that fades.
+- **Colour:** white on black, or black on a light page. Never blue, never over a photograph with less than 4.5:1.
+- **Files:** `public/favicon.svg` and `favicon.png` use a larger drawing with wider gaps, made to hold at 16px. The app icons (`icon-180`, `icon-192`, `icon-512`) are square and opaque, and the mark stays inside the safe zone of maskable icons. The transparent versions, for light and dark pages, are in `.github/assets`.
+- **On the site:** the navigation bar shows the name, not the logo.
+
 ### Imagery
 - **Source:** real photographs from space missions only. No illustration, rendering, generated image or decorative starfield.
 - **Credit:** each photograph shown in the journey carries mission, year and rights holder at the lower start corner, linked to its source record; a licence is linked when there is one. The same photographs reused in the voyage and behind a received message are credited there.

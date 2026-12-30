@@ -1,6 +1,6 @@
 // Bump both, and every ?v= in index.html, whenever an asset changes.
-const APP_VERSION = '30';
-const CACHE_NAME = 'echo-v30';
+const APP_VERSION = '31';
+const CACHE_NAME = 'echo-v31';
 const SHELL = [
   '/',
   `/style.css?v=${APP_VERSION}`,
